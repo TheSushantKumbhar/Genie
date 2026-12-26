@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import { Sparkles, Wrench } from 'lucide-react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { ChevronDown, Sparkles, Wrench } from 'lucide-react'
 
 export type ToolTrace = {
   id: string
@@ -25,6 +25,86 @@ const suggestedPrompts = [
   'Dinner with no peanuts, delivered quickly',
   'A popular Jain-friendly meal',
 ]
+
+function renderInlineFormatting(line: string) {
+  const pieces = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
+  return pieces.map((piece, index) => {
+    if (piece.startsWith('**') && piece.endsWith('**')) {
+      return <strong key={index}>{piece.slice(2, -2)}</strong>
+    }
+    if (piece.startsWith('`') && piece.endsWith('`')) {
+      return <code key={index}>{piece.slice(1, -1)}</code>
+    }
+    return piece
+  })
+}
+
+function parseTableRow(line: string) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim())
+}
+
+function isTableDivider(line: string) {
+  return /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line)
+}
+
+function MessageContent({ content }: { content: string }) {
+  const lines = content.split('\n')
+  const blocks: ReactNode[] = []
+
+  for (let index = 0; index < lines.length;) {
+    const line = lines[index].trim()
+    if (!line) {
+      index += 1
+      continue
+    }
+
+    if (line.startsWith('|') && line.includes('|', 1)) {
+      const tableLines: string[] = []
+      while (index < lines.length && lines[index].trim().startsWith('|')) {
+        tableLines.push(lines[index].trim())
+        index += 1
+      }
+      const rows = tableLines.filter((row) => !isTableDivider(row)).map(parseTableRow)
+      if (rows.length > 0) {
+        const [headers, ...bodyRows] = rows
+        blocks.push(
+          <div className="message-table-wrap" key={`table-${index}`}>
+            <table className="message-table">
+              <thead><tr>{headers.map((cell, cellIndex) => <th key={cellIndex}>{renderInlineFormatting(cell)}</th>)}</tr></thead>
+              <tbody>
+                {bodyRows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {headers.map((_, cellIndex) => <td key={cellIndex}>{renderInlineFormatting(row[cellIndex] ?? '')}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>,
+        )
+      }
+      continue
+    }
+
+    const heading = line.match(/^#{1,3}\s+(.+)$/)
+    if (heading) {
+      blocks.push(<h3 className="message-heading" key={`heading-${index}`}>{renderInlineFormatting(heading[1])}</h3>)
+      index += 1
+      continue
+    }
+
+    const listItem = line.match(/^(?:[-*]\s+|\d+[.)]\s+)(.+)$/)
+    if (listItem) {
+      blocks.push(<p className="message-list-line" key={`list-${index}`}>{renderInlineFormatting(listItem[1])}</p>)
+      index += 1
+      continue
+    }
+
+    blocks.push(<p className="message-paragraph" key={`line-${index}`}>{renderInlineFormatting(line)}</p>)
+    index += 1
+  }
+
+  return <div className="message-rich-content">{blocks}</div>
+}
 
 export function ChatMessageList({
   messages,
@@ -73,7 +153,7 @@ export function ChatMessageList({
           <div className="message-content-wrap">
             <span className="message-author">{message.role === 'assistant' ? 'Genie' : 'You'}</span>
             <div className="message-bubble">
-              {message.content || (isStreaming && message.role === 'assistant' ? (
+              {message.content ? <MessageContent content={message.content} /> : (isStreaming && message.role === 'assistant' ? (
                 <span className="typing-indicator" aria-label="Genie is thinking">
                   <i />
                   <i />
@@ -82,17 +162,20 @@ export function ChatMessageList({
               ) : null)}
             </div>
             {message.toolTrace.length > 0 && (
-              <div className="message-tool-trace">
-                {message.toolTrace.map((trace) => (
-                  <div className="tool-trace-row" key={trace.id}>
-                    <Wrench size={13} aria-hidden="true" />
-                    <div>
-                      <strong>{trace.label}</strong>
-                      <span>{trace.detail}</span>
+              <details className="message-tool-trace">
+                <summary><Wrench size={13} aria-hidden="true" /> Tool activity <span>{message.toolTrace.length}</span><ChevronDown size={13} aria-hidden="true" /></summary>
+                <div className="tool-trace-rows">
+                  {message.toolTrace.map((trace) => (
+                    <div className="tool-trace-row" key={trace.id}>
+                      <Wrench size={13} aria-hidden="true" />
+                      <div>
+                        <strong>{trace.label}</strong>
+                        <span>{trace.detail}</span>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              </details>
             )}
           </div>
         </article>

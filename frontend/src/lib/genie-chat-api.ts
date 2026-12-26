@@ -20,9 +20,56 @@ export type UserCart = {
   estimated_eta_minutes: number | null
 }
 
+export type OrderStatus =
+  | 'PLACED'
+  | 'ACCEPTED'
+  | 'PREPARING'
+  | 'OUT_FOR_DELIVERY'
+  | 'DELIVERED'
+  | 'CANCELLED'
+
+export type UserOrder = {
+  id: string
+  restaurant_id: string
+  status: OrderStatus
+  total: number
+  estimated_eta_minutes: number
+  delivery_address: string | null
+  placed_at: string
+  items: Array<{
+    dish_id: string
+    dish_name: string
+    quantity: number
+    unit_price: number
+    line_total: number
+  }>
+}
+
 export type GenieStreamEvent = {
   name: string
   data: Record<string, unknown>
+}
+
+export type ConversationSummary = {
+  id: string
+  title: string
+  preview: string
+  message_count: number
+  created_at: string
+  updated_at: string
+}
+
+export type StoredChatMessage = {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export type ConversationDetail = {
+  id: string
+  title: string
+  messages: StoredChatMessage[]
+  created_at: string
+  updated_at: string
 }
 
 type StreamEventHandler = (event: GenieStreamEvent) => void | Promise<void>
@@ -51,6 +98,58 @@ export async function clearUserCart(token: string): Promise<UserCart> {
 
   if (!response.ok) throw await apiError(response)
   return (await response.json()) as UserCart
+}
+
+export async function getUserOrders(token: string): Promise<UserOrder[]> {
+  const response = await fetch(API_BASE_URL + '/api/orders', {
+    headers: { Authorization: 'Bearer ' + token },
+  })
+
+  if (!response.ok) throw await apiError(response)
+  return (await response.json()) as UserOrder[]
+}
+
+export async function getUserOrder(token: string, orderId: string): Promise<UserOrder> {
+  const response = await fetch(API_BASE_URL + '/api/orders/' + encodeURIComponent(orderId), {
+    headers: { Authorization: 'Bearer ' + token },
+  })
+
+  if (!response.ok) throw await apiError(response)
+  return (await response.json()) as UserOrder
+}
+
+export async function getUserConversations(token: string): Promise<ConversationSummary[]> {
+  const response = await fetch(API_BASE_URL + '/api/conversations', {
+    headers: { Authorization: 'Bearer ' + token },
+  })
+
+  if (!response.ok) throw await apiError(response)
+  return (await response.json()) as ConversationSummary[]
+}
+
+export async function getUserConversation(
+  token: string,
+  conversationId: string,
+): Promise<ConversationDetail> {
+  const response = await fetch(
+    API_BASE_URL + '/api/conversations/' + encodeURIComponent(conversationId),
+    { headers: { Authorization: 'Bearer ' + token } },
+  )
+
+  if (!response.ok) throw await apiError(response)
+  return (await response.json()) as ConversationDetail
+}
+
+export async function deleteUserConversation(
+  token: string,
+  conversationId: string,
+): Promise<void> {
+  const response = await fetch(
+    API_BASE_URL + '/api/conversations/' + encodeURIComponent(conversationId),
+    { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } },
+  )
+
+  if (!response.ok) throw await apiError(response)
 }
 
 export async function streamGenieReply(

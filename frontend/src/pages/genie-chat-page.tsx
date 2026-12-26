@@ -1,16 +1,25 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '@clerk/react'
 import { LogoutButton } from '@/components/account/logout-button'
-import { ArrowLeft, Sparkles } from 'lucide-react'
+import { ArrowLeft, Moon, PanelLeft, Sparkles, Sun } from 'lucide-react'
 import { Link, Navigate } from 'react-router-dom'
 import { ChatComposer } from '@/components/chat/chat-composer'
+import { ChatHistorySidebar } from '@/components/chat/chat-history-sidebar'
 import { ChatMessageList, type ChatMessage } from '@/components/chat/chat-message-list'
 import { LiveCartPanel } from '@/components/chat/live-cart-panel'
+import { OrderTrackingPanel } from '@/components/chat/order-tracking-panel'
 import { ProfileFlowProgress } from '@/components/profile/profile-flow-progress'
 import {
   clearUserCart,
+  deleteUserConversation,
+  getUserConversation,
+  getUserConversations,
+  getUserOrder,
+  getUserOrders,
   getUserCart,
   streamGenieReply,
+  type ConversationSummary,
+  type UserOrder,
   type UserCart,
 } from '@/lib/genie-chat-api'
 import './genie-chat-page.css'
@@ -30,11 +39,29 @@ export function GenieChatPage() {
   const [draft, setDraft] = useState('')
   const [conversationId, setConversationId] = useState<string | null>(null)
   const [cart, setCart] = useState<UserCart | null>(null)
+  const [trackingOrder, setTrackingOrder] = useState<UserOrder | null>(null)
+  const [orders, setOrders] = useState<UserOrder[]>([])
+  const [isOrdersLoading, setIsOrdersLoading] = useState(true)
+  const [trackingError, setTrackingError] = useState('')
   const [isCartLoading, setIsCartLoading] = useState(true)
   const [cartError, setCartError] = useState('')
   const [cartActionError, setCartActionError] = useState('')
   const [isClearingCart, setIsClearingCart] = useState(false)
   const [isSending, setIsSending] = useState(false)
+  const [conversations, setConversations] = useState<ConversationSummary[]>([])
+  const [isHistoryOpen, setIsHistoryOpen] = useState(() => window.innerWidth > 900)
+  const [isHistoryLoading, setIsHistoryLoading] = useState(true)
+  const [isHistoryOpening, setIsHistoryOpening] = useState(false)
+  const [historyError, setHistoryError] = useState('')
+  const [isDarkMode, setIsDarkMode] = useState(
+    () => window.localStorage.getItem('twiggy-genie-theme') === 'dark',
+  )
+  const activeOrderId = trackingOrder?.id
+  const activeOrderStatus = trackingOrder?.status
+
+  useEffect(() => {
+    window.localStorage.setItem('twiggy-genie-theme', isDarkMode ? 'dark' : 'light')
+  }, [isDarkMode])
 
   const refreshCart = useCallback(async () => {
     try {
@@ -50,6 +77,42 @@ export function GenieChatPage() {
       setIsCartLoading(false)
     }
   }, [getToken])
+
+  const refreshConversations = useCallback(async () => {
+    const token = await getToken({ skipCache: true })
+    if (!token) throw new Error('Your sign-in session has expired. Please sign in again.')
+    setConversations(await getUserConversations(token))
+    setHistoryError('')
+  }, [getToken])
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return
+    let ignoreResult = false
+
+    async function loadConversations() {
+      try {
+        const token = await getToken({ skipCache: true })
+        if (!token) throw new Error('Your sign-in session has expired. Please sign in again.')
+        const rows = await getUserConversations(token)
+        if (!ignoreResult) {
+          setConversations(rows)
+          setHistoryError('')
+        }
+      } catch (error) {
+        if (!ignoreResult) {
+          setHistoryError(error instanceof Error ? error.message : 'Could not load your chats.')
+        }
+      } finally {
+        if (!ignoreResult) setIsHistoryLoading(false)
+      }
+    }
+
+    void loadConversations()
+
+    return () => {
+      ignoreResult = true
+    }
+  }, [getToken, isLoaded, isSignedIn])
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return
@@ -80,6 +143,75 @@ export function GenieChatPage() {
       ignoreResult = true
     }
   }, [getToken, isLoaded, isSignedIn])
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return
+    let ignoreResult = false
+
+    async function loadLatestOrder() {
+      try {
+        const token = await getToken({ skipCache: true })
+        if (!token) throw new Error('Your sign-in session has expired. Please sign in again.')
+        const rows = await getUserOrders(token)
+        if (ignoreResult) return
+        const activeOrder = rows.find((order) => !['DELIVERED', 'CANCELLED'].includes(order.status))
+        setOrders(rows)
+        setTrackingOrder(activeOrder ?? rows[0] ?? null)
+        setTrackingError('')
+      } catch (error) {
+        if (!ignoreResult) {
+          setTrackingError(error instanceof Error ? error.message : 'Could not load order tracking.')
+        }
+      } finally {
+        if (!ignoreResult) setIsOrdersLoading(false)
+      }
+    }
+
+    void loadLatestOrder()
+
+    return () => {
+      ignoreResult = true
+    }
+  }, [getToken, isLoaded, isSignedIn])
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !activeOrderId) return
+    if (activeOrderStatus === 'DELIVERED' || activeOrderStatus === 'CANCELLED') return
+
+    const orderId = activeOrderId
+    let ignoreResult = false
+    let requestInProgress = false
+
+    async function refreshOrder() {
+      if (requestInProgress) return
+      requestInProgress = true
+      try {
+        const token = await getToken()
+        if (!token) throw new Error('Your sign-in session has expired. Please sign in again.')
+        const latestOrder = await getUserOrder(token, orderId)
+        if (!ignoreResult) {
+          setTrackingOrder((current) => (current?.id === latestOrder.id ? latestOrder : current))
+          setOrders((current) =>
+            current.map((order) => (order.id === latestOrder.id ? latestOrder : order)),
+          )
+          setTrackingError('')
+        }
+      } catch (error) {
+        if (!ignoreResult) {
+          setTrackingError(error instanceof Error ? error.message : 'Could not refresh order tracking.')
+        }
+      } finally {
+        requestInProgress = false
+      }
+    }
+
+    void refreshOrder()
+    const intervalId = window.setInterval(() => void refreshOrder(), 10_000)
+    return () => {
+      ignoreResult = true
+      window.clearInterval(intervalId)
+    }
+  }, [activeOrderId, activeOrderStatus, getToken, isLoaded, isSignedIn])
 
   if (!isLoaded) {
     return <div className="auth-loading" role="status">Opening Genie…</div>
@@ -149,6 +281,23 @@ export function GenieChatPage() {
         } else if (event.name === 'tool_result') {
           const name = typeof event.data.name === 'string' ? event.data.name : 'Genie tool'
           const result = readableDetail(event.data.result)
+          if (name === 'track_order' || name === 'cancel_order') {
+            try {
+              const order = JSON.parse(result) as Partial<UserOrder>
+              if (typeof order.id === 'string' && Array.isArray(order.items)) {
+                const nextOrder = order as UserOrder
+                setTrackingOrder((current) => (current?.id === nextOrder.id ? nextOrder : current))
+                setOrders((current) =>
+                  current.some((existing) => existing.id === nextOrder.id)
+                    ? current.map((existing) => (existing.id === nextOrder.id ? nextOrder : existing))
+                    : [nextOrder, ...current],
+                )
+                setTrackingError('')
+              }
+            } catch {
+              // Preserve the current card if a tool returned a non-order result.
+            }
+          }
           updateAssistantMessage(assistantId, (message) => ({
             ...message,
             toolTrace: [
@@ -161,6 +310,15 @@ export function GenieChatPage() {
             ],
           }))
         } else if (event.name === 'done' && typeof event.data.response === 'string') {
+          const placedOrder = event.data.order as UserOrder | null | undefined
+          if (placedOrder && typeof placedOrder.id === 'string') {
+            setTrackingOrder(placedOrder)
+            setOrders((current) => [
+              placedOrder,
+              ...current.filter((existing) => existing.id !== placedOrder.id),
+            ])
+            setTrackingError('')
+          }
           updateAssistantMessage(assistantId, (message) => ({
             ...message,
             content: message.content || event.data.response as string,
@@ -174,6 +332,11 @@ export function GenieChatPage() {
       })
 
       await refreshCart()
+      try {
+        await refreshConversations()
+      } catch {
+        // History refresh failure should not hide the completed reply.
+      }
     } catch (error) {
       updateAssistantMessage(assistantId, (message) => ({
         ...message,
@@ -184,6 +347,56 @@ export function GenieChatPage() {
       }))
     } finally {
       setIsSending(false)
+    }
+  }
+
+  async function openConversation(id: string) {
+    if (isSending || isHistoryOpening) return
+    setIsHistoryOpening(true)
+    setHistoryError('')
+    try {
+      const token = await getToken({ skipCache: true })
+      if (!token) throw new Error('Your sign-in session has expired. Please sign in again.')
+      const detail = await getUserConversation(token, id)
+      setConversationId(detail.id)
+      setMessages(
+        detail.messages.map((message, index) => ({
+          id: detail.id + '-' + index,
+          role: message.role,
+          content: message.content,
+          toolTrace: [],
+        })),
+      )
+      if (window.innerWidth <= 680) setIsHistoryOpen(false)
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : 'Could not open that chat.')
+    } finally {
+      setIsHistoryOpening(false)
+    }
+  }
+
+  function startNewChat() {
+    if (isSending) return
+    setConversationId(null)
+    setMessages([])
+    setDraft('')
+  }
+
+  async function removeConversation(id: string) {
+    if (isSending) return
+    if (!window.confirm('Delete this chat from your history?')) return
+    setHistoryError('')
+    try {
+      const token = await getToken({ skipCache: true })
+      if (!token) throw new Error('Your sign-in session has expired. Please sign in again.')
+      await deleteUserConversation(token, id)
+      setConversations((current) => current.filter((conversation) => conversation.id !== id))
+      if (id === conversationId) {
+        setConversationId(null)
+        setMessages([])
+      }
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : 'Could not delete that chat.')
     }
   }
 
@@ -206,15 +419,39 @@ export function GenieChatPage() {
   }
 
   return (
-    <main className="genie-chat-page">
+    <main className="genie-chat-page" data-theme={isDarkMode ? 'dark' : 'light'}>
       <div className="genie-chat-shell">
         <header className="chat-topbar">
-          <Link className="chat-wordmark" to="/profile-setup" aria-label="Edit Twiggy Genie profile">
-            <span className="chat-logo-mark"><Sparkles size={18} /></span>
-            <span>twiggy genie</span>
-          </Link>
+          <div className="chat-topbar-left">
+            <button
+              className="chat-history-toggle"
+              type="button"
+              onClick={() => setIsHistoryOpen((current) => !current)}
+              aria-label={isHistoryOpen ? 'Hide chat history' : 'Show chat history'}
+              aria-expanded={isHistoryOpen}
+              aria-controls="chat-history-sidebar"
+              aria-pressed={isHistoryOpen}
+              title={isHistoryOpen ? 'Hide previous chats' : 'Show previous chats'}
+            >
+              <PanelLeft size={17} />
+            </button>
+            <Link className="chat-wordmark" to="/profile-setup" aria-label="Edit Twiggy Genie profile">
+              <span className="chat-logo-mark"><Sparkles size={18} /></span>
+              <span>twiggy genie</span>
+            </Link>
+          </div>
           <ProfileFlowProgress activeStep={3} />
           <div className="chat-header-actions">
+            <button
+              className="chat-theme-toggle"
+              type="button"
+              onClick={() => setIsDarkMode((current) => !current)}
+              aria-label={isDarkMode ? 'Use light theme' : 'Use dark theme'}
+              aria-pressed={isDarkMode}
+              title={isDarkMode ? 'Use light theme' : 'Use dark theme'}
+            >
+              {isDarkMode ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
             <Link className="chat-edit-profile" to="/profile-setup">
               <ArrowLeft size={15} />
               Preferences
@@ -223,8 +460,26 @@ export function GenieChatPage() {
           </div>
         </header>
 
-        <div className="chat-workspace">
-          <section className="genie-conversation" aria-label="Chat with Genie">
+        <div className="chat-body">
+          {isHistoryOpen && (
+            <div id="chat-history-sidebar">
+              <ChatHistorySidebar
+                conversations={conversations}
+                activeConversationId={conversationId}
+                isLoading={isHistoryLoading}
+                isLoadingConversation={isHistoryOpening}
+                isBusy={isSending}
+                errorMessage={historyError}
+                onSelect={(id) => void openConversation(id)}
+                onNewChat={startNewChat}
+                onDelete={(id) => void removeConversation(id)}
+                onClose={() => setIsHistoryOpen(false)}
+              />
+            </div>
+          )}
+
+          <div className="chat-workspace">
+            <section className="genie-conversation" aria-label="Chat with Genie">
             <div className="conversation-heading">
               <div className="conversation-heading-mark"><Sparkles size={17} /></div>
               <div>
@@ -252,14 +507,27 @@ export function GenieChatPage() {
             </div>
           </section>
 
-          <LiveCartPanel
-            cart={cart}
-            isLoading={isCartLoading}
-            errorMessage={cartError}
-            actionErrorMessage={cartActionError}
-            isClearing={isClearingCart}
-            onClearCart={() => void clearCart()}
-          />
+          <div className="chat-side-rail">
+            <LiveCartPanel
+              cart={cart}
+              isLoading={isCartLoading}
+              errorMessage={cartError}
+              actionErrorMessage={cartActionError}
+              isClearing={isClearingCart}
+              onClearCart={() => void clearCart()}
+            />
+            <OrderTrackingPanel
+              order={trackingOrder}
+              orders={orders}
+              isLoadingOrders={isOrdersLoading}
+              errorMessage={trackingError}
+              onSelectOrder={(selected) => {
+                setTrackingOrder(selected)
+                setTrackingError('')
+              }}
+            />
+            </div>
+          </div>
         </div>
       </div>
     </main>
