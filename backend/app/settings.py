@@ -25,7 +25,10 @@ elif DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = "postgresql+psycopg://" + DATABASE_URL.removeprefix("postgres://")
 CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY", "")
 CLERK_JWT_KEY = os.getenv("CLERK_JWT_KEY", "") or None
-CLERK_AUTHORIZED_PARTIES = _csv_env("CLERK_AUTHORIZED_PARTIES", "http://localhost:5173")
+CLERK_AUTHORIZED_PARTIES = _csv_env(
+    "CLERK_AUTHORIZED_PARTIES",
+    "http://localhost:5173,http://127.0.0.1:5173",
+)
 EVAL_TOKEN_SECRET = os.getenv("EVAL_TOKEN_SECRET", "")
 EVAL_TOKEN_TTL_SECONDS = int(os.getenv("EVAL_TOKEN_TTL_SECONDS", "3600"))
 TRAVEL_SPEED_KMPH = float(os.getenv("TRAVEL_SPEED_KMPH", "25"))
@@ -36,4 +39,4 @@ MCP_AGENT_URL = os.getenv("MCP_AGENT_URL", "http://127.0.0.1:8000/mcp")
 MCP_ALLOWED_HOSTS = _csv_env("MCP_ALLOWED_HOSTS", "localhost:8000,127.0.0.1:8000")
 MCP_ALLOWED_ORIGINS = _csv_env("MCP_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:6274,http://127.0.0.1:6274")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
-GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")

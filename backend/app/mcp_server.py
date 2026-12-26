@@ -11,7 +11,7 @@ from pydantic import AnyHttpUrl
 
 from app.database import SessionLocal
 from app.schemas import CartOutput, DishOutput, OrderOutput, PreviewOutput, RestaurantToolOutput
-from app.security import verify_user_token
+from app.security import verify_mcp_user_token
 from app.services.commerce import (
     add_cart_item,
     cancel_order as cancel_order_service,
@@ -29,7 +29,7 @@ from app.settings import MCP_ALLOWED_HOSTS, MCP_ALLOWED_ORIGINS, MCP_AUTH_ISSUER
 
 class TwiggyTokenVerifier(TokenVerifier):
     async def verify_token(self, token: str) -> AccessToken | None:
-        user_id = verify_user_token(token)
+        user_id = verify_mcp_user_token(token)
         if user_id is None:
             return None
         return AccessToken(

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections.abc import Iterator
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from sqlalchemy import select
@@ -30,7 +31,7 @@ from app.schemas import (
     RestaurantOutput,
     DishOutput,
 )
-from app.security import make_eval_token, require_user
+from app.security import make_eval_token, make_internal_mcp_token, require_user
 from app.settings import GROQ_API_KEY
 from app.services.commerce import (
     add_cart_item,
@@ -47,6 +48,8 @@ from app.services.commerce import (
     track_order,
     upsert_profile,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api")
 DbDep = Annotated[Session, Depends(get_db)]
@@ -106,7 +109,8 @@ def _chat_stream(
             {"messages": _chat_messages(history)},
             stream_mode=["messages", "updates"],
             version="v2",
-            config={"recursion_limit": 12},
+            # Six tool calls take at most twelve graph steps, then one final answer.
+            config={"recursion_limit": 16},
         )
         for part in stream:
             if not isinstance(part, dict):
@@ -172,24 +176,19 @@ def _chat_stream(
             "requires_budget_ack": pending_requires_budget_ack,
         })
     except Exception:
+        logger.exception("Genie chat stream failed")
         yield _event("error", {"message": "The assistant couldn't complete this turn. Please try again."})
 
 
 @router.post("/chat")
 def chat(
     data: ChatInput,
-    request: Request,
     db: DbDep,
     user_id: UserDep,
 ) -> StreamingResponse:
     if not GROQ_API_KEY:
         raise HTTPException(status_code=503, detail="Genie chat is not configured; set GROQ_API_KEY")
     profile = profile_for_user(db, user_id)
-    authorization = request.headers.get("authorization", "")
-    scheme, _, bearer_token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not bearer_token.strip():
-        raise HTTPException(status_code=401, detail="Bearer token required")
-
     if data.conversation_id:
         conversation = db.scalar(
             select(ChatConversation).where(
@@ -215,7 +214,7 @@ def chat(
     db.commit()
 
     graph, runtime = build_genie_graph(
-        bearer_token.strip(),
+        make_internal_mcp_token(user_id),
         profile_context=(
             f"City: {profile.city}; diet: {profile.diet}; "
             f"allergens: {', '.join(profile.allergens or []) or 'none'}; "
