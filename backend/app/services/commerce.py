@@ -455,11 +455,10 @@ def track_order(db: Session, user_id: str, order_id: str) -> dict[str, Any]:
     )
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found")
+    payload = _order_payload(order)
     if order.status != "CANCELLED":
-        order.status = _simulated_status(order, utcnow())
-        order.updated_at = utcnow()
-        db.commit()
-    return _order_payload(order)
+        payload["status"] = _simulated_status(order, utcnow())
+    return payload
 
 
 def cancel_order(db: Session, user_id: str, order_id: str) -> dict[str, Any]:

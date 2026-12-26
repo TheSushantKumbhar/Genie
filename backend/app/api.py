@@ -13,7 +13,12 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.agent import build_genie_graph, is_explicit_confirmation, serializable_history, text_content
+from app.agent import (
+    build_genie_graph,
+    is_confirmation_of_pending_preview,
+    serializable_history,
+    text_content,
+)
 from app.database import SessionLocal, get_db
 from app.models import ChatConversation, Order, UserProfile
 from app.schemas import (
@@ -21,6 +26,8 @@ from app.schemas import (
     CartItemInput,
     CartItemQuantityInput,
     CartOutput,
+    ConversationOutput,
+    ConversationSummary,
     EvalTokenInput,
     OrderOutput,
     PlaceOrderInput,
@@ -32,7 +39,7 @@ from app.schemas import (
     DishOutput,
 )
 from app.security import make_eval_token, make_internal_mcp_token, require_user
-from app.settings import GROQ_API_KEY
+from app.settings import OPENROUTER_API_KEY
 from app.services.commerce import (
     add_cart_item,
     cart_payload,
@@ -110,7 +117,10 @@ def _chat_stream(
             stream_mode=["messages", "updates"],
             version="v2",
             # Six tool calls take at most twelve graph steps, then one final answer.
-            config={"recursion_limit": 16},
+            config={
+                "recursion_limit": 16,
+                "configurable": {"thread_id": conversation_id},
+            },
         )
         for part in stream:
             if not isinstance(part, dict):
@@ -174,10 +184,87 @@ def _chat_stream(
             "usage": usage,
             "pending_confirmation": bool(pending_confirmation_id),
             "requires_budget_ack": pending_requires_budget_ack,
+            "order": runtime.get("placed_order") if runtime.get("order_placed") else None,
         })
     except Exception:
         logger.exception("Genie chat stream failed")
         yield _event("error", {"message": "The assistant couldn't complete this turn. Please try again."})
+
+
+def _conversation_messages(raw: Any) -> list[dict[str, str]]:
+    return [
+        {"role": item["role"], "content": str(item.get("content", ""))}
+        for item in (raw or [])
+        if isinstance(item, dict) and item.get("role") in {"user", "assistant"}
+    ]
+
+
+def _collapse(text: str, limit: int) -> str:
+    collapsed = " ".join(str(text).split())
+    return collapsed if len(collapsed) <= limit else collapsed[: limit - 1].rstrip() + "…"
+
+
+def _conversation_title(messages: list[dict[str, str]]) -> str:
+    first_user = next((m["content"] for m in messages if m["role"] == "user" and m["content"]), "")
+    return _collapse(first_user, 60) if first_user else "New chat"
+
+
+def _conversation_summary(conversation: ChatConversation) -> dict[str, Any]:
+    messages = _conversation_messages(conversation.messages)
+    preview = _collapse(messages[-1]["content"], 90) if messages else ""
+    return {
+        "id": conversation.id,
+        "title": _conversation_title(messages),
+        "preview": preview,
+        "message_count": len(messages),
+        "created_at": conversation.created_at.isoformat(),
+        "updated_at": conversation.updated_at.isoformat(),
+    }
+
+
+@router.get("/conversations", response_model=list[ConversationSummary])
+def list_conversations(db: DbDep, user_id: UserDep) -> list[dict[str, Any]]:
+    rows = db.scalars(
+        select(ChatConversation)
+        .where(ChatConversation.user_id == user_id)
+        .order_by(ChatConversation.updated_at.desc())
+    ).all()
+    return [_conversation_summary(row) for row in rows if _conversation_messages(row.messages)]
+
+
+@router.get("/conversations/{conversation_id}", response_model=ConversationOutput)
+def read_conversation(conversation_id: str, db: DbDep, user_id: UserDep) -> dict[str, Any]:
+    conversation = db.scalar(
+        select(ChatConversation).where(
+            ChatConversation.id == conversation_id,
+            ChatConversation.user_id == user_id,
+        )
+    )
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    messages = _conversation_messages(conversation.messages)
+    return {
+        "id": conversation.id,
+        "title": _conversation_title(messages),
+        "messages": messages,
+        "created_at": conversation.created_at.isoformat(),
+        "updated_at": conversation.updated_at.isoformat(),
+    }
+
+
+@router.delete("/conversations/{conversation_id}")
+def delete_conversation(conversation_id: str, db: DbDep, user_id: UserDep) -> dict[str, str]:
+    conversation = db.scalar(
+        select(ChatConversation).where(
+            ChatConversation.id == conversation_id,
+            ChatConversation.user_id == user_id,
+        )
+    )
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    db.delete(conversation)
+    db.commit()
+    return {"deleted": conversation_id}
 
 
 @router.post("/chat")
@@ -186,8 +273,8 @@ def chat(
     db: DbDep,
     user_id: UserDep,
 ) -> StreamingResponse:
-    if not GROQ_API_KEY:
-        raise HTTPException(status_code=503, detail="Genie chat is not configured; set GROQ_API_KEY")
+    if not OPENROUTER_API_KEY:
+        raise HTTPException(status_code=503, detail="Genie chat is not configured; set OPENROUTER_API_KEY")
     profile = profile_for_user(db, user_id)
     if data.conversation_id:
         conversation = db.scalar(
@@ -210,7 +297,13 @@ def chat(
     conversation_id = conversation.id
     pending_id = conversation.pending_confirmation_id
     pending_budget_ack = conversation.pending_requires_budget_ack
-    user_confirmed = is_explicit_confirmation(data.message)
+    previous_assistant_message = ""
+    if len(history) > 1 and history[-2].get("role") == "assistant":
+        previous_assistant_message = history[-2].get("content", "")
+    user_confirmed = is_confirmation_of_pending_preview(
+        data.message,
+        previous_assistant_message,
+    )
     db.commit()
 
     graph, runtime = build_genie_graph(

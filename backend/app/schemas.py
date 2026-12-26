@@ -159,3 +159,25 @@ class PlaceOrderInput(BaseModel):
 class ChatInput(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = Field(default=None, min_length=36, max_length=36)
+
+
+class ChatMessageOutput(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ConversationSummary(BaseModel):
+    id: str
+    title: str
+    preview: str
+    message_count: int
+    created_at: str
+    updated_at: str
+
+
+class ConversationOutput(BaseModel):
+    id: str
+    title: str
+    messages: list[ChatMessageOutput]
+    created_at: str
+    updated_at: str

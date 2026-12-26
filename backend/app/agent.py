@@ -3,17 +3,19 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Literal
+from uuid import uuid4
 
 import anyio
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
-from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 from mcp import Client
 from mcp.client.oauth import BearerAuth
 
-from app.settings import GROQ_API_KEY, GROQ_MODEL, MCP_AGENT_URL
+from app.settings import MCP_AGENT_URL, OPENROUTER_API_KEY, OPENROUTER_BASE_URL, OPENROUTER_MODEL
 
 
 SYSTEM_PROMPT = """You are Genie, Twiggy's food ordering assistant.
@@ -22,7 +24,7 @@ Use the available MCP tools to search the catalogue, inspect safe menus, edit th
 
 Respect the user's saved city, diet, allergens, budget, and any stricter request in the conversation. The MCP tools enforce diet and allergen rules; never suggest a returned dish that conflicts with those rules. If a request conflicts with the saved diet or avoid list, explain the conflict and ask one concise question before searching. Ask one concise clarifying question when the request does not identify enough to make a useful safe choice. For dish or ingredient searches, omit the restaurant-name query and inspect menus with get_menu. Do not repeat an identical failed search; try a materially different filter once, then explain that no match was found. If several safe menus do not contain the requested dish, stop searching and ask which requirement the user wants to change.
 
-For every new order, add only dishes that were returned by get_menu for the restaurant the user chose. When the user names a restaurant, search for that restaurant and inspect its menu; never reuse a dish ID from another restaurant or from an earlier search. A cart can contain items from only one restaurant. If it already contains items from a different restaurant, tell the user and ask them to clear the cart before adding the new dish; never clear or replace it yourself. If get_menu fails or returns no matching dish, do not add anything. If any MCP call returns an error, stop ordering and explain that the catalogue could not be verified. Show a cart preview with its total and ETA, then ask the user to confirm. Do not claim an order was placed unless place_order returns an order. A user must confirm in a later message after seeing the preview. Above ₹2,000, explain the total and ask for a separate acknowledgement first; after acknowledgement, show the preview again and ask for final confirmation.
+For every new order, add only dishes that were returned by get_menu for the restaurant the user chose. When the user names a restaurant, search for that restaurant and inspect its menu; never reuse a dish ID from another restaurant or from an earlier search. A cart can contain items from only one restaurant. If it already contains items from a different restaurant, tell the user and ask them to clear the cart before adding the new dish; never clear or replace it yourself. If get_menu fails or returns no matching dish, do not add anything. If any MCP call returns an error, stop ordering and explain that the catalogue could not be verified. Show a cart preview with its total and ETA, then ask the user to confirm. Do not claim an order was placed unless place_order returns an order. A user must confirm in a later message after seeing the preview. When the user confirms, place the order with that preview's stored confirmation ID; do not generate another preview during the confirmation turn. Above ₹2,000, explain the total and ask for a separate acknowledgement first; after acknowledgement, show the preview again and ask for final confirmation.
 
 For edits such as “make it two” or swapping a dish, use the existing cart and menu tools, then show the updated preview again. Never add dishes on the user's behalf when the request is ambiguous."""
 
@@ -33,10 +35,46 @@ MAX_TOOL_CALLS_PER_TURN = 6
 def is_explicit_confirmation(message: str) -> bool:
     normalized = re.sub(r"[^a-z0-9 ]+", " ", message.lower())
     normalized = " ".join(normalized.split())
-    return bool(re.fullmatch(
-        r"(?:yes|yeah|yep|sure|okay|ok|confirm|go ahead|place it|place the order|do it|haan)(?: please)?",
-        normalized,
-    ))
+    return bool(
+        re.fullmatch(
+            r"(?:please\s+)?(?:yes|yeah|yep|sure|okay|ok|confirm|go ahead|proceed|place it|"
+            r"place the order|place this order|do it|haan)(?: please)?",
+            normalized,
+        )
+        or re.fullmatch(
+            r"(?:yes|yeah|yep|sure|okay|ok|confirm)\s+(?:please\s+)?"
+            r"(?:go ahead|proceed|confirm|place (?:it|the order|this order|my order)|do it)"
+            r"(?:\s+please)?",
+            normalized,
+        )
+        or re.fullmatch(r"confirm\s+(?:the\s+|this\s+)?order(?:\s+please)?", normalized)
+    )
+
+
+def is_confirmation_of_pending_preview(message: str, previous_assistant_message: str) -> bool:
+    """Accept a short yes only when the immediately preceding reply requested order confirmation."""
+    if not is_explicit_confirmation(message):
+        return False
+    context = " ".join(re.sub(r"[^a-z0-9₹ ]+", " ", previous_assistant_message.lower()).split())
+    asks_for_confirmation = any(
+        phrase in context
+        for phrase in (
+            "confirm",
+            "acknowledge",
+            "reply yes",
+            "say yes",
+            "proceed",
+            "go ahead",
+            "shall i",
+            "would you like",
+            "place this order",
+            "place the order",
+            "place it",
+            "place your order",
+        )
+    )
+    references_order = any(word in context for word in ("order", "preview", "cart"))
+    return asks_for_confirmation and references_order
 
 
 def _error_text(result: Any) -> str:
@@ -78,9 +116,12 @@ def build_genie_graph(
         "pending_requires_budget_ack": pending_requires_budget_ack,
         "allow_budget_ack": bool(user_confirmed and pending_confirmation_id and pending_requires_budget_ack),
         "user_confirmed": user_confirmed,
+        "confirmation_mode": bool(user_confirmed and pending_confirmation_id and not pending_requires_budget_ack),
+        "place_order_requested": False,
         "verified_menu_dishes": {},
         "cart_changed": False,
         "order_placed": False,
+        "placed_order": None,
     }
 
     async def call_mcp(name: str, arguments: dict[str, Any]) -> Any:
@@ -191,6 +232,11 @@ def build_genie_graph(
                 runtime["pending_confirmation_id"] = None
                 runtime["pending_requires_budget_ack"] = False
                 runtime["order_placed"] = True
+                runtime["placed_order"] = result
+            else:
+                # Do not let a stale or rejected confirmation be retried as if it were fresh.
+                runtime["pending_confirmation_id"] = None
+                runtime["pending_requires_budget_ack"] = False
             return _json_tool_result(result)
 
         tools.append(place_order)
@@ -209,11 +255,51 @@ def build_genie_graph(
         return _json_tool_result(invoke_mcp("cancel_order", {"order_id": order_id}))
 
     tools.extend([track_order, cancel_order])
-    model = ChatGroq(model=GROQ_MODEL, api_key=GROQ_API_KEY, temperature=0, max_retries=2)
-    model_with_tools = model.bind_tools(tools)
     system_prompt = f"{SYSTEM_PROMPT}\n\nSaved user profile:\n{profile_context}"
 
-    def call_model(state: MessagesState) -> dict[str, list[BaseMessage]]:
+    def call_model(state: MessagesState, config: RunnableConfig) -> dict[str, list[BaseMessage]]:
+        if runtime["confirmation_mode"]:
+            if runtime["order_placed"]:
+                order = runtime.get("placed_order") or {}
+                order_id = order.get("id")
+                total = order.get("total")
+                eta = order.get("estimated_eta_minutes")
+                details = []
+                if order_id:
+                    details.append(f"Order ID: {order_id}.")
+                items = order.get("items")
+                if isinstance(items, list):
+                    item_summary = ", ".join(
+                        f"{item.get('quantity', 1)} × {item.get('dish_name', 'Item')}"
+                        for item in items
+                        if isinstance(item, dict)
+                    )
+                    if item_summary:
+                        details.append(f"Items: {item_summary}.")
+                if total is not None:
+                    details.append(f"Total: ₹{total}.")
+                if eta is not None:
+                    details.append(f"Estimated delivery: {eta} minutes.")
+                suffix = " " + " ".join(details) if details else ""
+                return {"messages": [AIMessage(content=f"Your order has been placed.{suffix}")]}
+
+            if runtime["place_order_requested"]:
+                return {"messages": [AIMessage(content=(
+                    "I couldn’t place the order with that preview, so no order was placed. "
+                    "Please ask me to prepare a fresh preview and review it before confirming again."
+                ))]}
+
+            runtime["place_order_requested"] = True
+            return {"messages": [AIMessage(
+                content="",
+                tool_calls=[{
+                    "name": "place_order",
+                    "args": {},
+                    "id": uuid4().hex,
+                    "type": "tool_call",
+                }],
+            )]}
+
         tool_call_count = sum(
             len(getattr(message, "tool_calls", []) or []) for message in state["messages"]
         )
@@ -248,7 +334,25 @@ def build_genie_graph(
                 )
             return {"messages": [AIMessage(content=final_text)]}
 
-        response = model_with_tools.invoke([SystemMessage(content=system_prompt), *state["messages"]])
+        headers = None
+        if OPENROUTER_BASE_URL.rstrip("/").startswith("https://opencode.ai/inference/go/"):
+            thread_id = config.get("configurable", {}).get("thread_id")
+            if not thread_id:
+                raise ValueError("Missing conversation thread_id for OpenCode Go")
+            headers = {
+                "x-opencode-session": f"ses_{thread_id}",
+                "User-Agent": "twiggy-genie/1.0",
+            }
+
+        model = ChatOpenAI(
+            model=OPENROUTER_MODEL,
+            api_key=OPENROUTER_API_KEY,
+            base_url=OPENROUTER_BASE_URL,
+            temperature=0,
+            max_retries=2,
+            default_headers=headers,
+        )
+        response = model.bind_tools(tools).invoke([SystemMessage(content=system_prompt), *state["messages"]])
         return {"messages": [response]}
 
     workflow = StateGraph(MessagesState)
