@@ -1,0 +1,105 @@
+.profile-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  color: #8a958a;
+}
+
+.progress-unit {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.progress-step {
+  display: grid;
+  grid-template-columns: 2rem auto;
+  align-items: center;
+  gap: 0.48rem;
+  font-size: 0.68rem;
+  font-weight: 540;
+  white-space: nowrap;
+  transition: color 240ms ease;
+}
+
+.progress-number {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border: 1px solid #d8e1d8;
+  border-radius: 50%;
+  color: #718071;
+  font-size: 0.65rem;
+  font-weight: 650;
+  transition:
+    color 300ms ease,
+    background 300ms ease,
+    border-color 300ms ease,
+    transform 300ms ease;
+}
+
+.progress-step.is-current {
+  color: #183d32;
+}
+
+.progress-step.is-current .progress-number {
+  transform: scale(1.06);
+  border-color: #183d32;
+  background: #183d32;
+  color: #fff;
+  box-shadow: 0 0 0 5px rgb(165 196 154 / 25%);
+}
+
+.progress-step.is-complete {
+  color: #577353;
+}
+
+.progress-step.is-complete .progress-number {
+  border-color: #d8e7d3;
+  background: #eaf2e5;
+  color: #315d42;
+}
+
+.progress-connector {
+  width: clamp(1rem, 2vw, 2.6rem);
+  height: 1px;
+  background: #d7dfd7;
+  transition: background 300ms ease;
+}
+
+.progress-connector.is-complete {
+  background: #8db183;
+}
+
+@media (max-width: 680px) {
+  .profile-progress {
+    gap: 0.35rem;
+  }
+
+  .progress-unit {
+    gap: 0.35rem;
+  }
+
+  .progress-step {
+    display: flex;
+    gap: 0.28rem;
+    font-size: 0.52rem;
+  }
+
+  .progress-number {
+    width: 1.55rem;
+    height: 1.55rem;
+    font-size: 0.53rem;
+  }
+
+  .progress-connector {
+    width: 0.45rem;
+  }
+}
+
+@media (max-width: 390px) {
+  .profile-progress .progress-step > span:last-child {
+    display: none;
+  }
+}

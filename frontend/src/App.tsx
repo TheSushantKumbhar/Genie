@@ -1,6 +1,8 @@
 import { SignIn, SignUp, useAuth } from '@clerk/react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { AuthLayout } from '@/components/auth-layout'
+import { ProfileSetupPage } from '@/pages/profile-setup-page'
+import { GenieChatPage } from '@/pages/genie-chat-page'
 
 const authAppearance = {
   theme: 'simple' as const,
@@ -66,25 +68,28 @@ function EntryRedirect() {
   return <Navigate to={isSignedIn ? '/profile-setup' : '/sign-in'} replace />
 }
 
-function ProfileSetupNextStep() {
+function ProtectedGenieChatPage() {
+  const { isLoaded, isSignedIn } = useAuth()
+
+  if (!isLoaded) {
+    return <div className="auth-loading" role="status">Opening Genie…</div>
+  }
+
+  if (!isSignedIn) return <Navigate to="/sign-in" replace />
+
+  return <GenieChatPage />
+}
+
+function ProtectedProfileSetupPage() {
   const { isLoaded, isSignedIn } = useAuth()
 
   if (!isLoaded) {
     return <div className="auth-loading" role="status">Loading your account…</div>
   }
 
-  if (!isSignedIn) {
-    return <Navigate to="/sign-in" replace />
-  }
+  if (!isSignedIn) return <Navigate to="/sign-in" replace />
 
-  return (
-    <AuthLayout title="You're signed in">
-      <h2 className="next-step-title">Your account is ready.</h2>
-      <p className="next-step-copy">
-        Next, we’ll set up your delivery details and food preferences.
-      </p>
-    </AuthLayout>
-  )
+  return <ProfileSetupPage />
 }
 
 export default function App() {
@@ -93,7 +98,8 @@ export default function App() {
       <Route path="/" element={<EntryRedirect />} />
       <Route path="/sign-in/*" element={<SignInPage />} />
       <Route path="/sign-up/*" element={<SignUpPage />} />
-      <Route path="/profile-setup" element={<ProfileSetupNextStep />} />
+      <Route path="/profile-setup" element={<ProtectedProfileSetupPage />} />
+      <Route path="/genie" element={<ProtectedGenieChatPage />} />
       <Route path="*" element={<EntryRedirect />} />
     </Routes>
   )

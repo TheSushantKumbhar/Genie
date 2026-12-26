@@ -1,0 +1,34 @@
+.app-logout-button {
+  display: inline-flex;
+  min-height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid #e0e7df;
+  border-radius: 0.6rem;
+  background: #fff;
+  color: #67776a;
+  font: inherit;
+  font-size: 0.66rem;
+  font-weight: 620;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 180ms ease,
+    border-color 180ms ease,
+    background-color 180ms ease,
+    transform 180ms ease;
+}
+
+.app-logout-button:hover {
+  transform: translateY(-1px);
+  border-color: #b8cbb2;
+  background: #f7faf5;
+  color: #183d32;
+}
+
+.app-logout-button[data-disabled] {
+  opacity: 0.55;
+  cursor: progress;
+}
