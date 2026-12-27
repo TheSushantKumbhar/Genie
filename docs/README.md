@@ -2,6 +2,10 @@
 
 ![Twiggy Genie system architecture](architecture.svg)
 
+## LangGraph execution
+
+See the [LangGraph diagram and execution guide](langgraph.md).
+
 ## Reading the diagram
 
 - The React app uses Clerk for sign in and calls the FastAPI REST API. Chat responses stream over server sent events.

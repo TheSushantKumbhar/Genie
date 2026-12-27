@@ -2,7 +2,7 @@
 
 Order food from any MCP-capable assistant or from Twiggy's own Genie chat. The repository contains a FastAPI commerce backend with a remote Streamable HTTP MCP server, and a React + TypeScript + Vite frontend with a streaming Genie chat, live cart, order tracking, saved chat history, and previous-order history.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [backend/README.md](backend/README.md) for backend setup details.
+See the [LangGraph execution diagram](docs/langgraph.md), [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [backend/README.md](backend/README.md) for backend setup details.
 
 ## Live deployment
 
@@ -58,7 +58,14 @@ Set the Clerk publishable key, `VITE_API_BASE_URL`, and Clerk authorized origins
 | G1 Streaming replies + readable tool-call trace | Done |
 | G2 Preference memory from past orders | Not implemented |
 | G3 Pushed live order tracking (SSE/WebSocket) | Partial — UI polls every 10s |
-| Bonus (voice, Hinglish, group orders, time/weather suggestions) | Not implemented |
+| Bonus — Hinglish ordering | Done — Hinglish input/replies, discovery phrases (e.g. `kuch accha khao`), confirmations (`haan place kar do`) |
+| Bonus — time-of-day suggestions | Done — IST meal period in agent context + time-aware UI greeting/suggested prompts |
+| Bonus — voice ordering / group orders / weather | Not implemented |
+
+### Bonus feature demos
+
+- **Hinglish:** ask `"Mujhe ek chole bhature order karna hai"` → Genie replies in Hinglish, adds a safe match and previews; confirm with `"haan place kar do"` to place. Hinglish discovery like `"kuch accha khao"` shows safe menu options without auto-adding. The chat welcome screen includes a Hinglish suggestion chip.
+- **Time of day:** the agent receives the current IST time and meal period (breakfast/lunch/evening snacks/dinner) in its profile context, so vague requests get time-appropriate suggestions; the welcome greeting and suggested prompts also adapt to the user's local time.
 
 ## Test login
 
@@ -177,9 +184,9 @@ Latest run (`--limit 40`, recorded in `backend/eval-results.json`):
 | Pass / Fail / Inconclusive / Error | 36 / 2 / 2 / 0 |
 | Task success rate | 0.90 |
 | Constraint check failures | 2 |
-| Average tool calls | 4.13 |
-| Average latency | 17,293 ms |
-| Reported tokens (input / output) | 214,211 / 8,989 |
+| Average tool calls | 3.83 |
+| Average latency | 16,417 ms |
+| Reported tokens (input / output) | 212,687 / 8,845 |
 | Estimated cost | null (no model prices supplied) |
 
 To include a cost estimate: `uv run python -m scripts.run_evaluations --limit 40 --input-price <USD per million> --output-price <USD per million>`.
@@ -212,7 +219,7 @@ cd backend
 uv run pytest
 ```
 
-Current suite: 52 tests (commerce guardrails, confirmation flow/expiry/user binding, simulator thresholds, token verification, eval checks, MCP tool error mapping). Also MCP protocol verification: `uv run python -m scripts.verify_mcp --base-url https://genie.up.railway.app` (**27/27 passed**).
+Current suite: 65 tests (commerce guardrails, confirmation flow/expiry/user binding incl. Hinglish confirmations, simulator thresholds, token verification, time-of-day meal periods, eval checks, MCP tool error mapping). Also MCP protocol verification: `uv run python -m scripts.verify_mcp --base-url https://genie.up.railway.app` (**27/27 passed**).
 
 ## Deployment notes
 
