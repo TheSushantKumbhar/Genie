@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.agent import (
     build_genie_graph,
+    is_discovery_request,
     resolve_user_confirmation,
     serializable_history,
     text_content,
@@ -300,6 +301,7 @@ def chat(
     pending_id = conversation.pending_confirmation_id
     pending_budget_ack = conversation.pending_requires_budget_ack
     user_confirmed = resolve_user_confirmation(pending_id, data.message)
+    discovery_mode = (not user_confirmed) and is_discovery_request(data.message)
     db.commit()
 
     graph, runtime = build_genie_graph(
@@ -312,6 +314,7 @@ def chat(
         pending_confirmation_id=pending_id,
         pending_requires_budget_ack=pending_budget_ack,
         user_confirmed=user_confirmed,
+        discovery_mode=discovery_mode,
     )
     return StreamingResponse(
         _chat_stream(graph, runtime, user_id, history, conversation_id),

@@ -112,6 +112,7 @@ class CartItemOutput(BaseModel):
 class CartOutput(BaseModel):
     id: str
     restaurant_id: str | None
+    restaurant_name: str | None = None
     version: int
     items: list[CartItemOutput]
     total: int

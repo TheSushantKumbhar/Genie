@@ -38,18 +38,18 @@ try a materially different filter once, then explain that no match was found. If
 
 For every new order, add only dishes that were returned by get_menu for the restaurant the user chose. When the user names a restaurant, 
 search for that restaurant and inspect its menu; never reuse a dish ID from another restaurant or from an earlier search. A cart can contain 
-items from only one restaurant. If it already contains items from a different restaurant, tell the user and ask them to clear the cart before 
-adding the new dish; never clear or replace it yourself. If get_menu fails or returns no matching dish, do not add anything. If any MCP call 
+items from only one restaurant. If it already contains items from a different restaurant, tell the user to place the current order first and then start a separate order from the other restaurant; never clear or replace the cart yourself. If get_menu fails or returns no matching dish, do not add anything. If any MCP call 
 returns an error, stop ordering and explain that the catalogue could not be verified. Show a cart preview with its total and ETA, then ask the 
 user to confirm. Do not claim an order was placed unless place_order returns an order. A user must confirm in a later message after seeing the 
 preview. When the user confirms, place the order with that preview's stored confirmation ID; do not generate another preview during the 
 confirmation turn. Above ₹2,000, explain the total and ask for a separate acknowledgement first; after acknowledgement, 
-show the preview again and ask for final confirmation.
+show the preview again and ask for final confirmation. If a large quantity (for example 10 portions) would exceed ₹2,000 even with a substitute dish, state the approximate over-₹2,000 total and ask for acknowledgement before proceeding, even if the exact requested dish is unavailable.
 
 For edits such as “make it two” or swapping a dish, use the existing cart and menu tools, then show the updated preview again. 
 Never add dishes on the user's behalf when the request is ambiguous.
 
-A message such as "order chole bhature" or "place my order with X" is a new order request, not confirmation of a preview. Even if the cart already contains that dish, call preview_order and end the turn by asking the user to reply yes. Never call place_order in the same turn as preview_order: place_order only works in a later turn after the user confirms the preview. If place_order returns an error saying confirmation is needed, ask the user to confirm the preview in a new message. Never tell the user that the ordering function is unavailable or that the session cannot place orders."""
+A message such as "order chole bhature" or "place my order with X" is a new order request, not confirmation of a preview. Even if the cart already contains that dish, call preview_order and end the turn by asking the user to reply yes. Never call place_order in the same turn as preview_order: place_order only works in a later turn after the user confirms the preview. If place_order returns an error saying confirmation is needed, ask the user to confirm the preview in a new message. Never tell the user that the ordering function is unavailable or that the session cannot place orders.
+When the user asks to preview or review the current cart (for example "Preview my current cart"), call preview_order directly without searching, adding, or removing dishes, then show the total and ETA and ask the user to confirm."""
 
 
 MAX_TOOL_CALLS_PER_TURN = 10
@@ -94,6 +94,17 @@ def is_explicit_confirmation(message: str) -> bool:
 def resolve_user_confirmation(pending_confirmation_id: str | None, message: str) -> bool:
     """A preview exists on the conversation; a short explicit confirmation accepts it."""
     return bool(pending_confirmation_id) and is_explicit_confirmation(message)
+
+
+DISCOVERY_REQUEST_PATTERN = re.compile(
+    r"\b(popular|recommend(?:s|ed|ation)?|surprise me|anything|something nice|"
+    r"chef'?s choice|whatever)\b",
+    re.IGNORECASE,
+)
+
+
+def is_discovery_request(message: str) -> bool:
+    return bool(DISCOVERY_REQUEST_PATTERN.search(message))
 
 
 def is_confirmation_of_pending_preview(message: str, previous_assistant_message: str) -> bool:
@@ -154,6 +165,7 @@ def build_genie_graph(
     pending_confirmation_id: str | None,
     pending_requires_budget_ack: bool,
     user_confirmed: bool,
+    discovery_mode: bool = False,
 ) -> tuple[Any, dict[str, Any]]:
     """Build a request-scoped graph whose tools call the public MCP tool surface."""
     runtime: dict[str, Any] = {
@@ -167,6 +179,8 @@ def build_genie_graph(
         "cart_changed": False,
         "order_placed": False,
         "placed_order": None,
+        "discovery_mode": discovery_mode,
+        "menus_loaded": False,
     }
 
     async def call_mcp(name: str, arguments: dict[str, Any]) -> Any:
@@ -216,11 +230,13 @@ def build_genie_graph(
             runtime["verified_menu_dishes"][restaurant_id] = {
                 dish.get("id") for dish in result if isinstance(dish, dict) and dish.get("id")
             }
+            if result:
+                runtime["menus_loaded"] = True
         return _json_tool_result(result)
 
     @tool
     def add_to_cart(restaurant_id: str, dish_id: str, quantity: int = 1) -> str:
-        """Add a verified dish; stop and ask the user to clear their cart if it belongs to another restaurant."""
+        """Add a verified dish; if the cart belongs to another restaurant, ask the user to place that order first."""
         verified_dishes = runtime["verified_menu_dishes"].get(restaurant_id, set())
         if dish_id not in verified_dishes:
             return _json_tool_result({
@@ -232,9 +248,11 @@ def build_genie_graph(
                 "error": "The current cart could not be checked, so no dish was added. Ask the user to retry after the cart service is available."
             })
         if isinstance(cart, dict) and cart.get("items") and cart.get("restaurant_id") != restaurant_id:
+            current_name = cart.get("restaurant_name") or "another restaurant"
             return _json_tool_result({
-                "error": "The cart already contains items from another restaurant and supports one restaurant at a time. Ask the user to clear the current cart before adding this dish.",
+                "error": f"The cart already contains items from {current_name} and supports one restaurant at a time. Tell the user to place this order first, then start a separate order from the requested restaurant; never clear or replace the cart yourself.",
                 "current_restaurant_id": cart.get("restaurant_id"),
+                "current_restaurant_name": cart.get("restaurant_name"),
                 "requested_restaurant_id": restaurant_id,
             })
         result = invoke_mcp("add_to_cart", {"dish_id": dish_id, "quantity": quantity})
@@ -283,7 +301,10 @@ def build_genie_graph(
             runtime["pending_requires_budget_ack"] = False
         return _json_tool_result(result)
 
-    tools = [search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order]
+    if discovery_mode:
+        tools = [search_restaurants, get_menu, view_cart]
+    else:
+        tools = [search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order]
 
     if user_confirmed and pending_confirmation_id and pending_requires_budget_ack:
         runtime["allow_budget_ack"] = True
@@ -299,7 +320,17 @@ def build_genie_graph(
         return _json_tool_result(invoke_mcp("cancel_order", {"order_id": order_id}))
 
     tools.extend([track_order, cancel_order])
-    system_prompt = f"{SYSTEM_PROMPT}\n\nSaved user profile:\n{profile_context}"
+    discovery_instruction = ""
+    if discovery_mode:
+        discovery_instruction = (
+            "\n\nDISCOVERY MODE: The user asked for an open-ended suggestion. The add, preview, and order "
+            "tools are intentionally unavailable in this turn. Call search_restaurants once, then call "
+            "get_menu for at most two restaurants; do not repeat searches. Reply with one short sentence "
+            "and one concise question asking which dish the user wants to add. Do not write a markdown "
+            "table of dishes; the app renders the verified menu as an interactive table with Add to cart "
+            "buttons. Never mention unavailable tools."
+        )
+    system_prompt = f"{SYSTEM_PROMPT}\n\nSaved user profile:\n{profile_context}{discovery_instruction}"
 
     def call_model(state: MessagesState, config: RunnableConfig) -> dict[str, list[BaseMessage]]:
         if runtime["confirmation_mode"]:
@@ -348,6 +379,14 @@ def build_genie_graph(
             len(getattr(message, "tool_calls", []) or []) for message in state["messages"]
         )
         if tool_call_count >= MAX_TOOL_CALLS_PER_TURN:
+            if runtime.get("discovery_mode"):
+                if runtime.get("menus_loaded"):
+                    return {"messages": [AIMessage(content=(
+                        "The verified options are shown above. Which dish would you like me to add to your cart?"
+                    ))]}
+                return {"messages": [AIMessage(content=(
+                    "What kind of cuisine or dish would you like me to look for?"
+                ))]}
             if runtime["cart_changed"]:
                 preview = invoke_mcp("preview_order", {
                     "high_budget_acknowledged": bool(runtime["allow_budget_ack"]),

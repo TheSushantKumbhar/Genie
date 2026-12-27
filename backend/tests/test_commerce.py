@@ -8,9 +8,11 @@ from app.services.commerce import (
     _simulated_status,
     add_cart_item,
     cancel_order,
+    cart_payload,
     clear_cart,
     dish_is_allowed,
     get_menu,
+    get_or_create_cart,
     place_order,
     preview_order,
     search_restaurants,
@@ -76,6 +78,19 @@ def test_cart_guardrails(db, profile, catalog):
     with pytest.raises(HTTPException) as exc:
         add_cart_item(db, profile, "D6", 1)
     assert exc.value.status_code == 409
+
+
+def test_cart_payload_names_restaurant_and_conflict_message(db, profile, catalog):
+    add_cart_item(db, profile, "D1", 1)
+    payload = cart_payload(db, profile, get_or_create_cart(db, profile.user_id))
+    assert payload["restaurant_name"] == "Spice House"
+
+    with pytest.raises(HTTPException) as exc:
+        add_cart_item(db, profile, "D6", 1)
+    assert exc.value.status_code == 409
+    assert "Spice House" in exc.value.detail
+    assert "Mumbai Cafe" in exc.value.detail
+    assert "Place that order first" in exc.value.detail
 
 
 def test_preview_and_place_confirmation_flow(db, profile, catalog):

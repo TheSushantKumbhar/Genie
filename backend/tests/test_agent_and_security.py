@@ -3,6 +3,7 @@ import pytest
 from app import security, settings
 from app.agent import (
     is_confirmation_of_pending_preview,
+    is_discovery_request,
     is_explicit_confirmation,
     resolve_user_confirmation,
 )
@@ -60,6 +61,28 @@ def test_eval_token_input_normalizes_and_maps_budget():
     profile = data.profile_input()
     assert data.allergens == ["peanut", "tree_nut"]
     assert profile.default_budget == 750
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["A popular Jain-friendly meal", "something nice", "order from Spice House 7, whatever they recommend", "surprise me"],
+)
+def test_discovery_requests(message):
+    assert is_discovery_request(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "jain food, gluten free",
+        "get me a light jain lunch",
+        "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian",
+        "chicken biryani for two",
+        "Make it two",
+    ],
+)
+def test_non_discovery_requests(message):
+    assert not is_discovery_request(message)
 
 
 def test_mcp_restaurant_output_hides_injected_description():

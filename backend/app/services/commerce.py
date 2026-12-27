@@ -137,6 +137,7 @@ def cart_payload(db: Session, profile: UserProfile, cart: Cart) -> dict[str, Any
     return {
         "id": cart.id,
         "restaurant_id": cart.restaurant_id,
+        "restaurant_name": restaurant.name if restaurant else None,
         "version": cart.version,
         "items": items,
         "total": total,
@@ -239,7 +240,15 @@ def add_cart_item(db: Session, profile: UserProfile, dish_id: str, quantity: int
 
     cart = get_or_create_cart(db, profile.user_id)
     if cart.restaurant_id and cart.restaurant_id != restaurant.id:
-        raise HTTPException(status_code=409, detail="A cart can contain items from one restaurant at a time")
+        current_restaurant = db.get(Restaurant, cart.restaurant_id)
+        current_name = current_restaurant.name if current_restaurant else "your current restaurant"
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Your cart has items from {current_name}. Place that order first, then start a "
+                f"separate order from {restaurant.name}."
+            ),
+        )
     cart.restaurant_id = restaurant.id
     item = db.scalar(select(CartItem).where(CartItem.cart_id == cart.id, CartItem.dish_id == dish.id))
     if item is None:
