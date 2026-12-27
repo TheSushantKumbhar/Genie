@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from typing import Literal
 
+from fastapi import HTTPException
 from mcp.server import MCPServer
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.auth.settings import AuthSettings
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 
@@ -60,11 +62,23 @@ def _user_id() -> str:
     return access_token.subject
 
 
+def _run_tool(operation):
+    try:
+        return operation()
+    except HTTPException as exc:
+        raise ToolError(str(exc.detail)) from exc
+
+
 def _run_for_profile(operation):
     user_id = _user_id()
     with SessionLocal() as db:
-        profile = profile_for_user(db, user_id)
-        return operation(db, profile)
+        return _run_tool(lambda: operation(db, profile_for_user(db, user_id)))
+
+
+def _run_for_user(operation):
+    user_id = _user_id()
+    with SessionLocal() as db:
+        return _run_tool(lambda: operation(db, user_id))
 
 
 @mcp_server.tool()
@@ -127,17 +141,17 @@ def place_order(confirmation_id: str) -> OrderOutput:
 @mcp_server.tool()
 def track_order(order_id: str) -> OrderOutput:
     """Get the current simulated status of one of the authenticated user's orders."""
-    user_id = _user_id()
-    with SessionLocal() as db:
-        return OrderOutput(**track_order_service(db, user_id, order_id))
+    return OrderOutput(**_run_for_user(
+        lambda db, user_id: track_order_service(db, user_id, order_id)
+    ))
 
 
 @mcp_server.tool()
 def cancel_order(order_id: str) -> OrderOutput:
     """Cancel the user's order while it is still eligible for cancellation."""
-    user_id = _user_id()
-    with SessionLocal() as db:
-        return OrderOutput(**cancel_order_service(db, user_id, order_id))
+    return OrderOutput(**_run_for_user(
+        lambda db, user_id: cancel_order_service(db, user_id, order_id)
+    ))
 
 
 mcp_app = mcp_server.streamable_http_app(

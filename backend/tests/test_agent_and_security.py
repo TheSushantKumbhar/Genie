@@ -1,6 +1,9 @@
 import pytest
+from fastapi import HTTPException
+from mcp.server.mcpserver.exceptions import ToolError
 
 from app import security, settings
+from app.mcp_server import _run_tool
 from app.agent import (
     is_confirmation_of_pending_preview,
     is_discovery_request,
@@ -87,6 +90,15 @@ def test_non_discovery_requests(message):
 
 def test_mcp_restaurant_output_hides_injected_description():
     assert "description" not in RestaurantToolOutput.model_fields
+
+
+def test_mcp_tool_errors_preserve_guardrail_detail():
+    def rejected():
+        raise HTTPException(status_code=409, detail="Dish violates the user's diet or allergen profile")
+
+    with pytest.raises(ToolError) as exc:
+        _run_tool(rejected)
+    assert "Dish violates the user's diet or allergen profile" in str(exc.value)
 
 
 def test_eval_tokens_work_for_rest_and_mcp(monkeypatch):
