@@ -1,0 +1,50 @@
+import pytest
+
+from app import security, settings
+from app.agent import is_confirmation_of_pending_preview, is_explicit_confirmation
+from app.schemas import EvalTokenInput, RestaurantToolOutput
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["yes", "Yes, place it", "please place the order", "confirm order", "confirm the order", "go ahead", "ok"],
+)
+def test_explicit_confirmations(message):
+    assert is_explicit_confirmation(message)
+
+
+@pytest.mark.parametrize("message", ["no", "add more", "make it two", "yes but change the dish"])
+def test_non_confirmations(message):
+    assert not is_explicit_confirmation(message)
+
+
+def test_confirmation_requires_previous_prompt_reference():
+    assert is_confirmation_of_pending_preview("yes", "Shall I place this order?")
+    assert is_confirmation_of_pending_preview("yes", "Your cart preview is ready. Reply yes to place the order.")
+    assert not is_confirmation_of_pending_preview("yes", "What cuisine would you like?")
+    assert not is_confirmation_of_pending_preview("add a drink", "Shall I place this order?")
+
+
+def test_eval_token_input_normalizes_and_maps_budget():
+    data = EvalTokenInput(diet="veg", city="Pune", allergens=[" Tree Nut ", "peanut", ""], budget=750)
+    profile = data.profile_input()
+    assert data.allergens == ["peanut", "tree_nut"]
+    assert profile.default_budget == 750
+
+
+def test_mcp_restaurant_output_hides_injected_description():
+    assert "description" not in RestaurantToolOutput.model_fields
+
+
+def test_eval_tokens_work_for_rest_and_mcp(monkeypatch):
+    if not settings.EVAL_TOKEN_SECRET:
+        pytest.skip("EVAL_TOKEN_SECRET is not configured")
+    monkeypatch.setattr(security, "_clerk_user_id", lambda *args, **kwargs: None)
+    token = security.make_eval_token("eval-user")
+    assert security.verify_user_token(token) == "eval-user"
+    assert security.verify_mcp_user_token(token) == "eval-user"
+
+    internal = security.make_internal_mcp_token("eval-user")
+    assert security.verify_mcp_user_token(internal) == "eval-user"
+    assert security.verify_user_token("not-a-token") is None
+    assert security.verify_mcp_user_token("not-a-token") is None
