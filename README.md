@@ -49,6 +49,8 @@ curl -X POST http://localhost:8000/api/eval/token \
 
 Use that token as `Authorization: Bearer <token>` for REST calls and the MCP Streamable HTTP endpoint `POST /mcp`.
 
+An optional `address` field is also accepted in the eval-token payload. Evaluator profiles without an address still work using city-centre coordinates for ETA, and orders placed by them show `<city> (address not set)` as the delivery address. Genie web-app profiles use their saved address.
+
 ## MCP server
 
 Endpoint: `/mcp` (Streamable HTTP, bearer auth per user). Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.

@@ -102,6 +102,7 @@ def test_preview_and_place_confirmation_flow(db, profile, catalog):
     order = place_order(db, profile, preview["confirmation_id"])
     assert order["status"] == "PLACED"
     assert order["total"] == 180
+    assert order["delivery_address"] == "1 Test Street"
     assert order["items"][0]["dish_name"] == "Jain Dal"
     assert db.query(OrderConfirmation).filter(
         OrderConfirmation.id == preview["confirmation_id"],
@@ -168,6 +169,14 @@ def test_over_2000_requires_second_confirmation(db, catalog):
     assert acknowledged["requires_extra_confirmation"] is False
     order = place_order(db, nonveg, acknowledged["confirmation_id"])
     assert order["total"] == 2250
+
+
+def test_order_without_address_uses_city_fallback(db, catalog):
+    profile = make_profile(db, "u-no-address", address=None)
+    add_cart_item(db, profile, "D3", 1)
+    preview = preview_order(db, profile)
+    order = place_order(db, profile, preview["confirmation_id"])
+    assert order["delivery_address"] == "Pune (address not set)"
 
 
 def test_order_simulator_thresholds():

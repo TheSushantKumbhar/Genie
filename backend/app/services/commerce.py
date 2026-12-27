@@ -417,7 +417,7 @@ def place_order(db: Session, profile: UserProfile, confirmation_id: str) -> dict
             restaurant_id=restaurant.id,
             status="PLACED",
             total=total,
-            delivery_address=profile.address,
+            delivery_address=profile.address or f"{profile.city} (address not set)",
             estimated_eta_minutes=max(eta_values),
         )
         db.add(order)

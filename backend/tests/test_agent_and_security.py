@@ -64,6 +64,12 @@ def test_eval_token_input_normalizes_and_maps_budget():
     profile = data.profile_input()
     assert data.allergens == ["peanut", "tree_nut"]
     assert profile.default_budget == 750
+    assert profile.address is None
+
+
+def test_eval_token_input_accepts_optional_address():
+    data = EvalTokenInput(diet="veg", city="Pune", allergens=[], budget=500, address="12 Test Road")
+    assert data.profile_input().address == "12 Test Road"
 
 
 @pytest.mark.parametrize(

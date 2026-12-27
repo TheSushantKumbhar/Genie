@@ -42,7 +42,7 @@ The Streamable HTTP endpoint is `/mcp`. It exposes `search_restaurants`, `get_me
 
 ## Data and delivery estimate
 
-The bundled JSON files contain the supplied 120 restaurants, 3,000 dishes, and 40 intents. Seed with the IDs unchanged because evaluator calls use them. ETA is dish preparation time plus a deterministic straight-line travel estimate at `TRAVEL_SPEED_KMPH` (25 km/h by default). Evaluator profiles have no street address or coordinates, so the six dataset cities use fixed city-center coordinates as their delivery origin.
+The bundled JSON files contain the supplied 120 restaurants, 3,000 dishes, and 40 intents. Seed with the IDs unchanged because evaluator calls use them. ETA is dish preparation time plus a deterministic straight-line travel estimate at `TRAVEL_SPEED_KMPH` (25 km/h by default). Evaluator profiles have no street address or coordinates by default (an optional `address` is accepted in the token payload), so the six dataset cities use fixed city-center coordinates as their delivery origin. Orders placed without a saved address show `<city> (address not set)` as `delivery_address`.
 
 ## Deployment settings
 

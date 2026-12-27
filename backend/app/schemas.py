@@ -28,6 +28,7 @@ class EvalTokenInput(BaseModel):
     diet: Diet
     allergens: list[str] = Field(default_factory=list)
     budget: int = Field(default=500, ge=0, le=100_000)
+    address: str | None = Field(default=None, max_length=500)
 
     @field_validator("allergens")
     @classmethod
@@ -40,6 +41,7 @@ class EvalTokenInput(BaseModel):
             diet=self.diet,
             allergens=self.allergens,
             default_budget=self.budget,
+            address=self.address,
         )
 
 

@@ -127,6 +127,7 @@ async def main():
     async with Client(MCP_URL, auth=BearerAuth(token_a, allow_insecure_http=True)) as client:
         placed = unwrap(await client.call_tool("place_order", {"confirmation_id": cid}))
         check("valid confirmation places order", isinstance(placed, dict) and placed.get("status") == "PLACED" and placed.get("id"), str(placed)[:200])
+        check("order shows city fallback address", isinstance(placed, dict) and placed.get("delivery_address") == "Bengaluru (address not set)", str(placed.get("delivery_address")))
         order_id = placed.get("id")
         reused = unwrap(await client.call_tool("place_order", {"confirmation_id": cid}))
         check("confirmation is single-use", isinstance(reused, dict) and "error" in reused, str(reused)[:200])
