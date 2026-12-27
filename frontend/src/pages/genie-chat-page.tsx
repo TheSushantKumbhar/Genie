@@ -10,6 +10,8 @@ import { LiveCartPanel } from '@/components/chat/live-cart-panel'
 import { OrderConfirmationBar } from '@/components/chat/order-confirmation-bar'
 import { OrderTrackingPanel } from '@/components/chat/order-tracking-panel'
 import { ProfileFlowProgress } from '@/components/profile/profile-flow-progress'
+import { getSavedProfile } from '@/lib/profile-api'
+import { getWeatherSuggestion, type WeatherSuggestion } from '@/lib/weather-suggestion'
 import {
   addCartItem,
   clearUserCart,
@@ -55,6 +57,7 @@ export function GenieChatPage() {
   const [isSending, setIsSending] = useState(false)
   const [addingDishId, setAddingDishId] = useState<string | null>(null)
   const [menuError, setMenuError] = useState('')
+  const [weatherSuggestion, setWeatherSuggestion] = useState<WeatherSuggestion | null>(null)
   const [pendingConfirmation, setPendingConfirmation] = useState(false)
   const [pendingBudgetAck, setPendingBudgetAck] = useState(false)
   const [conversations, setConversations] = useState<ConversationSummary[]>([])
@@ -93,6 +96,30 @@ export function GenieChatPage() {
     setConversations(await getUserConversations(token))
     setHistoryError('')
   }, [getToken])
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) return
+    let ignoreResult = false
+
+    async function loadWeatherSuggestion() {
+      try {
+        const token = await getToken({ skipCache: true })
+        if (!token) return
+        const profile = await getSavedProfile(token)
+        if (!profile?.city) return
+        const suggestion = await getWeatherSuggestion(profile.city)
+        if (!ignoreResult && suggestion) setWeatherSuggestion(suggestion)
+      } catch {
+        // Weather suggestions are optional; fall back to time-of-day prompts.
+      }
+    }
+
+    void loadWeatherSuggestion()
+
+    return () => {
+      ignoreResult = true
+    }
+  }, [getToken, isLoaded, isSignedIn])
 
   useEffect(() => {
     if (!isLoaded || !isSignedIn) return
@@ -645,6 +672,7 @@ export function GenieChatPage() {
               cartRestaurantId={cart?.restaurant_id ?? null}
               cartRestaurantName={cart?.restaurant_name ?? null}
               menuError={menuError}
+              weather={weatherSuggestion}
             />
 
             <div className="conversation-composer-wrap">

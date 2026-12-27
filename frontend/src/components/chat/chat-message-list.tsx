@@ -1,7 +1,8 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { ChevronDown, Sparkles, Wrench } from 'lucide-react'
+import { ChevronDown, CloudRain, CloudSun, Sparkles, Thermometer, Wrench } from 'lucide-react'
 import { RestaurantMenuTable } from '@/components/chat/restaurant-menu-table'
 import type { MenuDish, MenuSection } from '@/lib/genie-chat-api'
+import type { WeatherSuggestion } from '@/lib/weather-suggestion'
 
 export type ToolTrace = {
   id: string
@@ -27,6 +28,13 @@ type ChatMessageListProps = {
   cartRestaurantId: string | null
   cartRestaurantName: string | null
   menuError: string
+  weather: WeatherSuggestion | null
+}
+
+function WeatherIcon({ kind }: { kind: WeatherSuggestion['kind'] }) {
+  if (kind === 'rainy') return <CloudRain size={15} aria-hidden="true" />
+  if (kind === 'cold' || kind === 'hot') return <Thermometer size={15} aria-hidden="true" />
+  return <CloudSun size={15} aria-hidden="true" />
 }
 
 const hinglishPrompt = 'Mujhe spicy veg khana chahiye'
@@ -142,6 +150,7 @@ export function ChatMessageList({
   cartRestaurantId,
   cartRestaurantName,
   menuError,
+  weather,
 }: ChatMessageListProps) {
   const bottomRef = useRef<HTMLDivElement>(null)
 
@@ -150,7 +159,14 @@ export function ChatMessageList({
   }, [messages])
 
   if (messages.length === 0) {
-    const suggestedPrompts = suggestedPromptsForNow()
+    const timePrompts = suggestedPromptsForNow()
+    const suggestedPrompts = weather?.prompt
+      ? [
+          weather.prompt,
+          ...timePrompts.filter((prompt) => prompt !== hinglishPrompt).slice(0, 1),
+          hinglishPrompt,
+        ]
+      : timePrompts
     return (
       <div className="chat-welcome">
         <div className="chat-welcome-orb" aria-hidden="true"><Sparkles size={25} /></div>
@@ -159,6 +175,17 @@ export function ChatMessageList({
         <p className="chat-welcome-copy">
           Tell Genie what you’re craving — in English or Hinglish. Your diet and avoid list are already in mind.
         </p>
+        {weather && (
+          <div className={'weather-suggestion is-' + weather.kind} role="status">
+            <span className="weather-suggestion-icon">
+              <WeatherIcon kind={weather.kind} />
+            </span>
+            <span className="weather-suggestion-copy">
+              <strong>{weather.headline}</strong>
+              <span>{weather.detail}</span>
+            </span>
+          </div>
+        )}
         <div className="suggested-prompts" aria-label="Try one of these">
           {suggestedPrompts.map((prompt) => (
             <button

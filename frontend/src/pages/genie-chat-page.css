@@ -477,8 +477,69 @@
   max-width: 39ch;
   margin: 0.65rem 0 0;
   color: #758176;
-  font-size: 0.8625rem;
+  font-size: 0.8rem;
   line-height: 1.55;
+}
+
+.weather-suggestion {
+  display: flex;
+  max-width: 430px;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 1rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid #d7e5d1;
+  border-radius: 0.8rem;
+  background: #f7faf5;
+  text-align: left;
+}
+
+.weather-suggestion-icon {
+  display: grid;
+  width: 1.9rem;
+  height: 1.9rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #d7e5d1;
+  border-radius: 0.55rem;
+  background: #fff;
+  color: #557e4f;
+}
+
+.weather-suggestion.is-rainy .weather-suggestion-icon {
+  border-color: #c9dce8;
+  background: #f2f8fc;
+  color: #3d6f91;
+}
+
+.weather-suggestion.is-hot .weather-suggestion-icon {
+  border-color: #ecdcc0;
+  background: #fdf8ee;
+  color: #9a712d;
+}
+
+.weather-suggestion.is-cold .weather-suggestion-icon {
+  border-color: #d3deea;
+  background: #f4f8fc;
+  color: #4a6d8c;
+}
+
+.weather-suggestion-copy {
+  display: grid;
+  min-width: 0;
+  gap: 0.1rem;
+}
+
+.weather-suggestion-copy strong {
+  color: #294535;
+  font-size: 0.62rem;
+  font-weight: 640;
+  line-height: 1.35;
+}
+
+.weather-suggestion-copy > span {
+  color: #7b897a;
+  font-size: 0.54rem;
 }
 
 .suggested-prompts {
@@ -2226,6 +2287,25 @@
 
 .genie-chat-page[data-theme="dark"] .chat-edit-profile,
 .genie-chat-page[data-theme="dark"] .conversation-kicker,
+.genie-chat-page[data-theme="dark"] .weather-suggestion {
+  border-color: #344838;
+  background: #1b241e;
+}
+
+.genie-chat-page[data-theme="dark"] .weather-suggestion-icon {
+  border-color: #405a42;
+  background: #202d23;
+  color: #bad5ae;
+}
+
+.genie-chat-page[data-theme="dark"] .weather-suggestion-copy strong {
+  color: #d8e6d4;
+}
+
+.genie-chat-page[data-theme="dark"] .weather-suggestion-copy > span {
+  color: #9aaa9b;
+}
+
 .genie-chat-page[data-theme="dark"] .chat-welcome-copy,
 .genie-chat-page[data-theme="dark"] .message-author,
 .genie-chat-page[data-theme="dark"] .chat-safety-caption,

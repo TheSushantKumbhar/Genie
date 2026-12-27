@@ -60,12 +60,19 @@ Set the Clerk publishable key, `VITE_API_BASE_URL`, and Clerk authorized origins
 | G3 Pushed live order tracking (SSE/WebSocket) | Partial — UI polls every 10s |
 | Bonus — Hinglish ordering | Done — Hinglish input/replies, discovery phrases (e.g. `kuch accha khao`), confirmations (`haan place kar do`) |
 | Bonus — time-of-day suggestions | Done — IST meal period in agent context + time-aware UI greeting/suggested prompts |
-| Bonus — voice ordering / group orders / weather | Not implemented |
+| Bonus — weather-aware suggestions | Done (frontend Open-Meteo, no API key): rainy/chilly/hot suggestions + weather line, with graceful fallback |
+| Bonus — voice ordering / group orders | Not implemented |
 
 ### Bonus feature demos
 
 - **Hinglish:** ask `"Mujhe ek chole bhature order karna hai"` → Genie replies in Hinglish, adds a safe match and previews; confirm with `"haan place kar do"` to place. Hinglish discovery like `"kuch accha khao"` shows safe menu options without auto-adding. The chat welcome screen includes a Hinglish suggestion chip.
 - **Time of day:** the agent receives the current IST time and meal period (breakfast/lunch/evening snacks/dinner) in its profile context, so vague requests get time-appropriate suggestions; the welcome greeting and suggested prompts also adapt to the user's local time.
+- **Weather (frontend-only):** the web app reads the saved profile city, fetches current conditions from Open-Meteo (free, no key, 30-minute session cache, 5-second timeout), and shows a weather line plus a weather-aware suggestion chip on the welcome screen:
+  - rainy → *“Rainy in <city> — something hot and comforting?”* (`Something hot and comforting for this rainy weather`)
+  - chilly (`<= 18°C`) → *“Something hot and spicy for this cold weather”*
+  - hot (`>= 32°C`) → *“Something cool and light for this hot weather”*
+  - mild → normal time-of-day suggestions with a small `<condition> · <temp>°C in <city>` line.
+  The supplied dish catalogue has no tea/coffee/soup items, so suggestions use dish adjectives (hot/comforting/spicy/light) that match real menu items; diet/allergen guardrails still apply when the user taps a chip. Weather failures silently fall back to time-of-day suggestions, and no backend/agent code is involved so evals are unaffected.
 
 ## Test login
 
