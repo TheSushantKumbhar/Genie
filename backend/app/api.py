@@ -116,9 +116,9 @@ def _chat_stream(
             {"messages": _chat_messages(history)},
             stream_mode=["messages", "updates"],
             version="v2",
-            # Six tool calls take at most twelve graph steps, then one final answer.
+            # Ten tool calls take at most twenty graph steps, then one final answer.
             config={
-                "recursion_limit": 16,
+                "recursion_limit": 24,
                 "configurable": {"thread_id": conversation_id},
             },
         )
