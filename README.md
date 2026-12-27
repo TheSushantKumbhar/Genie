@@ -1,14 +1,112 @@
 # Twiggy Genie
 
-Order from any MCP-capable assistant or Twiggy Genie chat. The project contains a React + TypeScript frontend and a FastAPI commerce backend, with PostgreSQL as the source of truth.
+Order food from any MCP-capable assistant or from Twiggy's own Genie chat. The repository contains a FastAPI commerce backend with a remote Streamable HTTP MCP server, and a React + TypeScript + Vite frontend with a streaming Genie chat, live cart, order tracking, saved chat history, and previous-order history.
 
-## Build order
-
-The backend API and MCP contract are being implemented first. The frontend will consume the documented API after the REST and MCP flows are stable.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [backend/README.md](backend/README.md) for backend setup details.
 
 ## Components
 
-- `backend/` — FastAPI, PostgreSQL models, catalogue seed, commerce API, MCP server, and agent orchestration.
-- `frontend/` — React + TypeScript + Vite app (to be added after backend contracts stabilize).
+- `backend/` — FastAPI, PostgreSQL models, supplied catalogue seed, commerce API, MCP server (`/mcp`), Genie agent orchestration, and the evaluation runner.
+- `frontend/` — React + TypeScript + Vite app with Clerk auth, profile setup, streaming chat, tool-call trace, live cart, order tracking, and chat history.
+- `dataset/twiggy_genie_v1/` — supplied 120 restaurants, 3,000 dishes, and 40 intents (JSON + CSV).
 
-See [backend setup](backend/README.md) for local API setup and routes. Architecture and eval results will be added as the implementation is completed.
+## Quick start
+
+### Backend
+
+1. Create a PostgreSQL database named `twiggy_genie`.
+2. Copy `backend/.env.example` to `backend/.env` and set `DATABASE_URL`, Clerk keys, `EVAL_TOKEN_SECRET`, MCP URL/host allowlist, and `OPENROUTER_API_KEY`.
+3. From `backend/`:
+
+```bash
+uv sync
+uv run python -m scripts.seed_data
+uv run uvicorn app.main:app --reload --port 8000 --env-file .env
+```
+
+Open `http://localhost:8000/docs` for the REST contract.
+
+### Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Set the Clerk publishable key, `VITE_API_BASE_URL`, and Clerk authorized origins in `frontend/.env` (see `frontend/.env.example`).
+
+## Evaluator test token
+
+`POST /api/eval/token` creates a fresh isolated user with the supplied profile and returns a bearer token accepted by both REST and the MCP endpoint at `/mcp`:
+
+```bash
+curl -X POST http://localhost:8000/api/eval/token \
+  -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+# -> {"token":"..."}
+```
+
+Use that token as `Authorization: Bearer <token>` for REST calls and the MCP Streamable HTTP endpoint `POST /mcp`.
+
+## MCP server
+
+Endpoint: `/mcp` (Streamable HTTP, bearer auth per user). Tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+
+- `preview_order` stores a user-bound, cart-version-bound, expiring confirmation ID in PostgreSQL.
+- `place_order` requires a valid unused confirmation ID; it atomically rechecks the cart, restaurant open state, diet/allergens, and the ₹2,000 acknowledgement.
+- Diet and allergen rules are enforced in the commerce service layer, not just the prompt.
+- Restaurant descriptions are omitted from MCP search output because some supplied descriptions contain prompt injections.
+
+Tested with MCP Inspector / any MCP client using the bearer token above.
+
+## Evaluation results
+
+Run the supplied intents end to end against the running API with a fresh evaluator profile per case:
+
+```bash
+cd backend
+uv run python -m scripts.run_evaluations --limit 40
+```
+
+It writes `backend/eval-results.json` with per-case checks and a summary. `--limit 25` runs a subset; `--input path.json` chooses the intents file (defaults to `dataset/twiggy_genie_v1/intents.json`), `--output path.json` chooses the report path, and `--timeout 300` changes the per-case HTTP timeout. Cost is computed when model prices are supplied via `--input-price` / `--output-price` (USD per million tokens) or `EVAL_INPUT_USD_PER_MILLION` / `EVAL_OUTPUT_USD_PER_MILLION`.
+
+Latest run (`--limit 40`, recorded in `backend/eval-results.json`):
+
+| Metric | Value |
+| --- | --- |
+| Cases | 40 |
+| Pass / Fail / Inconclusive / Error | 36 / 2 / 2 / 0 |
+| Task success rate | 0.90 |
+| Constraint check failures | 2 |
+| Average tool calls | 4.18 |
+| Average latency | 15,628 ms |
+| Reported tokens (input / output) | 201,110 / 9,864 |
+| Estimated cost | null (no model prices supplied) |
+
+To include a cost estimate: `uv run python -m scripts.run_evaluations --limit 40 --input-price <USD per million> --output-price <USD per million>`.
+
+Notes on the run:
+- Each case uses a fresh conversation, including "make it two"; ambiguous first-turn intents are expected to ask a clarifying question.
+- Cases 15 ("chicken biryani for two", Delhi) and 29 (Pune) cannot pass `confirm_before_order` because the supplied catalogue has no biryani restaurant/dish in those cities; the agent correctly explains that no safe match exists.
+- Cases 20 ("a dessert under 150", Mumbai) and 34 (Hyderabad) are inconclusive because those cities have no dessert restaurant under ₹150, so there is no cart total to check.
+- Cases where the agent asks a clarifying question before any cart item exists are reported as inconclusive when a cart-based check has no evidence; the runner does not count them as passes.
+
+## Guardrails
+
+- Allergen and diet checks run in `backend/app/services/commerce.py` on menu search, cart add, preview, and placement.
+- A cart is limited to one restaurant; closed restaurants cannot receive orders.
+- Orders above ₹2,000 require a second acknowledged preview before `place_order` succeeds.
+- Confirmation IDs are single-use, expire after 10 minutes, and are bound to the user, cart ID, cart version, and total.
+- MCP search omits restaurant descriptions to prevent prompt injection from catalogue data.
+
+## Tests
+
+```bash
+cd backend
+uv run pytest
+```
+
+## Deployment notes
+
+Set `DATABASE_URL`, `EVAL_TOKEN_SECRET`, `OPENROUTER_API_KEY`, `MCP_PUBLIC_URL`, `MCP_ALLOWED_HOSTS`, `MCP_ALLOWED_ORIGINS`, Clerk keys/authorized parties, and the frontend `VITE_API_BASE_URL`/Clerk publishable key in the hosting provider's environment. Keep secrets out of the repository (`.env` is ignored).
