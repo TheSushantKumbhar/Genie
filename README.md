@@ -79,9 +79,9 @@ Latest run (`--limit 40`, recorded in `backend/eval-results.json`):
 | Pass / Fail / Inconclusive / Error | 36 / 2 / 2 / 0 |
 | Task success rate | 0.90 |
 | Constraint check failures | 2 |
-| Average tool calls | 4.43 |
-| Average latency | 18,608 ms |
-| Reported tokens (input / output) | 213,079 / 10,404 |
+| Average tool calls | 3.90 |
+| Average latency | 15,962 ms |
+| Reported tokens (input / output) | 206,391 / 9,526 |
 | Estimated cost | null (no model prices supplied) |
 
 To include a cost estimate: `uv run python -m scripts.run_evaluations --limit 40 --input-price <USD per million> --output-price <USD per million>`.
