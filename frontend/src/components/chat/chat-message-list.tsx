@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { ChevronDown, Sparkles, Wrench } from 'lucide-react'
+import { RestaurantMenuTable } from '@/components/chat/restaurant-menu-table'
+import type { MenuDish, MenuSection } from '@/lib/genie-chat-api'
 
 export type ToolTrace = {
   id: string
@@ -12,12 +14,19 @@ export type ChatMessage = {
   role: 'user' | 'assistant'
   content: string
   toolTrace: ToolTrace[]
+  menus?: MenuSection[]
+  userQuery?: string
 }
 
 type ChatMessageListProps = {
   messages: ChatMessage[]
   isStreaming: boolean
   onPrompt: (prompt: string) => void
+  onAddDish: (dish: MenuDish) => void
+  addingDishId: string | null
+  cartRestaurantId: string | null
+  cartRestaurantName: string | null
+  menuError: string
 }
 
 const suggestedPrompts = [
@@ -110,6 +119,11 @@ export function ChatMessageList({
   messages,
   isStreaming,
   onPrompt,
+  onAddDish,
+  addingDishId,
+  cartRestaurantId,
+  cartRestaurantName,
+  menuError,
 }: ChatMessageListProps) {
   const bottomRef = useRef<HTMLDivElement>(null)
 
@@ -161,6 +175,19 @@ export function ChatMessageList({
                 </span>
               ) : null)}
             </div>
+            {message.role === 'assistant' && message.menus && message.menus.length > 0 && (
+              <RestaurantMenuTable
+                sections={message.menus}
+                userQuery={message.userQuery}
+                replyText={message.content}
+                cartRestaurantId={cartRestaurantId}
+                cartRestaurantName={cartRestaurantName}
+                addingDishId={addingDishId}
+                isBusy={isStreaming}
+                errorMessage={menuError}
+                onAddDish={onAddDish}
+              />
+            )}
             {message.toolTrace.length > 0 && (
               <details className="message-tool-trace">
                 <summary><Wrench size={13} aria-hidden="true" /> Tool activity <span>{message.toolTrace.length}</span><ChevronDown size={13} aria-hidden="true" /></summary>

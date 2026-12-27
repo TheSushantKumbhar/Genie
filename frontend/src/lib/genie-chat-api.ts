@@ -14,10 +14,43 @@ export type CartItem = {
 export type UserCart = {
   id: string
   restaurant_id: string | null
+  restaurant_name?: string | null
   version: number
   items: CartItem[]
   total: number
   estimated_eta_minutes: number | null
+}
+
+export type MenuDish = {
+  id: string
+  restaurant_id: string
+  name: string
+  veg_type: 'veg' | 'egg' | 'nonveg'
+  jain_friendly: boolean
+  spice_level: number
+  allergens: string[]
+  price: number
+  prep_minutes: number
+  rating: number
+  estimated_eta_minutes: number
+}
+
+export type MenuSection = {
+  restaurantId: string
+  restaurantName: string
+  cuisine?: string
+  rating?: number
+  etaMinutes?: number
+  dishes: MenuDish[]
+}
+
+export type RestaurantSummary = {
+  id: string
+  name: string
+  city: string
+  cuisine: string
+  rating: number
+  estimated_eta_minutes: number
 }
 
 export type OrderStatus =
@@ -96,6 +129,24 @@ export async function clearUserCart(token: string): Promise<UserCart> {
   const response = await fetch(API_BASE_URL + '/api/cart', {
     method: 'DELETE',
     headers: { Authorization: 'Bearer ' + token },
+  })
+
+  if (!response.ok) throw await apiError(response)
+  return (await response.json()) as UserCart
+}
+
+export async function addCartItem(
+  token: string,
+  dishId: string,
+  quantity = 1,
+): Promise<UserCart> {
+  const response = await fetch(API_BASE_URL + '/api/cart/items', {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + token,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ dish_id: dishId, quantity }),
   })
 
   if (!response.ok) throw await apiError(response)

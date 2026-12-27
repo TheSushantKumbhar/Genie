@@ -3,20 +3,26 @@ import type { UserCart } from '@/lib/genie-chat-api'
 
 type LiveCartPanelProps = {
   cart: UserCart | null
+  restaurantName: string | null
   isLoading: boolean
   errorMessage: string
   actionErrorMessage: string
   isClearing: boolean
+  isSending: boolean
   onClearCart: () => void
+  onReviewOrder: () => void
 }
 
 export function LiveCartPanel({
   cart,
+  restaurantName,
   isLoading,
   errorMessage,
   actionErrorMessage,
   isClearing,
+  isSending,
   onClearCart,
+  onReviewOrder,
 }: LiveCartPanelProps) {
   const itemCount = cart?.items.reduce((count, item) => count + item.quantity, 0) ?? 0
 
@@ -26,6 +32,9 @@ export function LiveCartPanel({
         <div>
           <span className="cart-eyebrow">YOUR ORDER</span>
           <h2>Your cart</h2>
+          {cart && cart.items.length > 0 && restaurantName && (
+            <span className="cart-restaurant-name">{restaurantName}</span>
+          )}
         </div>
         <div className="cart-header-actions">
           {itemCount > 0 && (
@@ -80,6 +89,14 @@ export function LiveCartPanel({
             <span>Subtotal</span>
             <strong>₹{cart.total.toLocaleString('en-IN')}</strong>
           </div>
+          <button
+            className="cart-review-button"
+            type="button"
+            onClick={onReviewOrder}
+            disabled={isSending || isClearing}
+          >
+            {isSending ? 'Preparing preview…' : 'Review & place order'}
+          </button>
           <p className="cart-confirmation-note">
             Genie will show you a full preview and wait for your yes before placing an order.
           </p>

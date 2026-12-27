@@ -11,6 +11,7 @@ import { OrderConfirmationBar } from '@/components/chat/order-confirmation-bar'
 import { OrderTrackingPanel } from '@/components/chat/order-tracking-panel'
 import { ProfileFlowProgress } from '@/components/profile/profile-flow-progress'
 import {
+  addCartItem,
   clearUserCart,
   deleteUserConversation,
   getUserConversation,
@@ -20,6 +21,9 @@ import {
   getUserCart,
   streamGenieReply,
   type ConversationSummary,
+  type MenuDish,
+  type MenuSection,
+  type RestaurantSummary,
   type UserOrder,
   type UserCart,
 } from '@/lib/genie-chat-api'
@@ -49,6 +53,8 @@ export function GenieChatPage() {
   const [cartActionError, setCartActionError] = useState('')
   const [isClearingCart, setIsClearingCart] = useState(false)
   const [isSending, setIsSending] = useState(false)
+  const [addingDishId, setAddingDishId] = useState<string | null>(null)
+  const [menuError, setMenuError] = useState('')
   const [pendingConfirmation, setPendingConfirmation] = useState(false)
   const [pendingBudgetAck, setPendingBudgetAck] = useState(false)
   const [conversations, setConversations] = useState<ConversationSummary[]>([])
@@ -238,6 +244,7 @@ export function GenieChatPage() {
 
     setDraft('')
     setIsSending(true)
+    setMenuError('')
 
     const userMessage: ChatMessage = {
       id: crypto.randomUUID(),
@@ -251,6 +258,28 @@ export function GenieChatPage() {
       role: 'assistant',
       content: '',
       toolTrace: [],
+      userQuery: messageText,
+    }
+
+    const menuRestaurants = new Map<string, RestaurantSummary>()
+    const menuDishesByRestaurant = new Map<string, MenuDish[]>()
+
+    function publishMenus() {
+      if (menuDishesByRestaurant.size === 0) return
+      const sections: MenuSection[] = Array.from(menuDishesByRestaurant.entries()).map(
+        ([restaurantId, dishes]) => {
+          const restaurant = menuRestaurants.get(restaurantId)
+          return {
+            restaurantId,
+            restaurantName: restaurant?.name ?? 'Restaurant ' + restaurantId,
+            cuisine: restaurant?.cuisine,
+            rating: restaurant?.rating,
+            etaMinutes: restaurant?.estimated_eta_minutes,
+            dishes,
+          }
+        },
+      )
+      updateAssistantMessage(assistantId, (message) => ({ ...message, menus: sections }))
     }
 
     setMessages((current) => [...current, userMessage, assistantMessage])
@@ -284,6 +313,82 @@ export function GenieChatPage() {
         } else if (event.name === 'tool_result') {
           const name = typeof event.data.name === 'string' ? event.data.name : 'Genie tool'
           const result = readableDetail(event.data.result)
+          if (name === 'search_restaurants') {
+            try {
+              const parsed = JSON.parse(result) as unknown
+              if (Array.isArray(parsed)) {
+                for (const row of parsed) {
+                  if (!row || typeof row !== 'object') continue
+                  const item = row as Partial<RestaurantSummary>
+                  if (typeof item.id !== 'string' || typeof item.name !== 'string') continue
+                  menuRestaurants.set(item.id, {
+                    id: item.id,
+                    name: item.name,
+                    city: typeof item.city === 'string' ? item.city : '',
+                    cuisine: typeof item.cuisine === 'string' ? item.cuisine : '',
+                    rating: typeof item.rating === 'number' ? item.rating : 0,
+                    estimated_eta_minutes:
+                      typeof item.estimated_eta_minutes === 'number' ? item.estimated_eta_minutes : 0,
+                  })
+                }
+                publishMenus()
+              }
+            } catch {
+              // Ignore non-catalogue tool results.
+            }
+          } else if (name === 'get_menu') {
+            try {
+              const parsed = JSON.parse(result) as unknown
+              if (Array.isArray(parsed)) {
+                for (const row of parsed) {
+                  if (!row || typeof row !== 'object') continue
+                  const dish = row as Partial<MenuDish>
+                  if (
+                    typeof dish.id !== 'string'
+                    || typeof dish.restaurant_id !== 'string'
+                    || typeof dish.name !== 'string'
+                  ) {
+                    continue
+                  }
+                  if (!menuRestaurants.has(dish.restaurant_id)) {
+                    menuRestaurants.set(dish.restaurant_id, {
+                      id: dish.restaurant_id,
+                      name: 'Restaurant ' + dish.restaurant_id,
+                      city: '',
+                      cuisine: '',
+                      rating: 0,
+                      estimated_eta_minutes:
+                        typeof dish.estimated_eta_minutes === 'number' ? dish.estimated_eta_minutes : 0,
+                    })
+                  }
+                  const existingDishes = menuDishesByRestaurant.get(dish.restaurant_id) ?? []
+                  if (!existingDishes.some((existing) => existing.id === dish.id)) {
+                    existingDishes.push({
+                      id: dish.id,
+                      restaurant_id: dish.restaurant_id,
+                      name: dish.name,
+                      veg_type:
+                        dish.veg_type === 'egg' || dish.veg_type === 'nonveg' ? dish.veg_type : 'veg',
+                      jain_friendly: Boolean(dish.jain_friendly),
+                      spice_level: typeof dish.spice_level === 'number' ? dish.spice_level : 0,
+                      allergens: Array.isArray(dish.allergens)
+                        ? dish.allergens.filter((allergen): allergen is string => typeof allergen === 'string')
+                        : [],
+                      price: typeof dish.price === 'number' ? dish.price : 0,
+                      prep_minutes: typeof dish.prep_minutes === 'number' ? dish.prep_minutes : 0,
+                      rating: typeof dish.rating === 'number' ? dish.rating : 0,
+                      estimated_eta_minutes:
+                        typeof dish.estimated_eta_minutes === 'number' ? dish.estimated_eta_minutes : 0,
+                    })
+                  }
+                  menuDishesByRestaurant.set(dish.restaurant_id, existingDishes)
+                }
+                publishMenus()
+              }
+            } catch {
+              // Ignore non-menu tool results.
+            }
+          }
           if (name === 'track_order' || name === 'cancel_order') {
             try {
               const order = JSON.parse(result) as Partial<UserOrder>
@@ -355,10 +460,38 @@ export function GenieChatPage() {
     }
   }
 
+  async function addDishToCart(dish: MenuDish) {
+    if (addingDishId) return
+    setAddingDishId(dish.id)
+    setMenuError('')
+    setCartActionError('')
+    try {
+      const token = await getToken({ skipCache: true })
+      if (!token) throw new Error('Your sign-in session has expired. Please sign in again.')
+      const updatedCart = await addCartItem(token, dish.id, 1)
+      setCart(updatedCart)
+      setCartError('')
+      setPendingConfirmation(false)
+      setPendingBudgetAck(false)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not add that dish to your cart.'
+      setMenuError(message)
+      setCartActionError(message)
+    } finally {
+      setAddingDishId(null)
+    }
+  }
+
+  function reviewOrder() {
+    if (isSending) return
+    void sendMessage('Preview my current cart')
+  }
+
   async function openConversation(id: string) {
     if (isSending || isHistoryOpening) return
     setIsHistoryOpening(true)
     setHistoryError('')
+    setMenuError('')
     try {
       const token = await getToken({ skipCache: true })
       if (!token) throw new Error('Your sign-in session has expired. Please sign in again.')
@@ -387,6 +520,7 @@ export function GenieChatPage() {
     setConversationId(null)
     setMessages([])
     setDraft('')
+    setMenuError('')
     setPendingConfirmation(false)
     setPendingBudgetAck(false)
   }
@@ -422,6 +556,9 @@ export function GenieChatPage() {
       const token = await getToken({ skipCache: true })
       if (!token) throw new Error('Your sign-in session has expired. Please sign in again.')
       setCart(await clearUserCart(token))
+      setMenuError('')
+      setPendingConfirmation(false)
+      setPendingBudgetAck(false)
     } catch (error) {
       setCartActionError(error instanceof Error ? error.message : 'Could not clear your cart.')
     } finally {
@@ -503,6 +640,11 @@ export function GenieChatPage() {
               messages={messages}
               isStreaming={isSending}
               onPrompt={(prompt) => void sendMessage(prompt)}
+              onAddDish={(dish) => void addDishToCart(dish)}
+              addingDishId={addingDishId}
+              cartRestaurantId={cart?.restaurant_id ?? null}
+              cartRestaurantName={cart?.restaurant_name ?? null}
+              menuError={menuError}
             />
 
             <div className="conversation-composer-wrap">
@@ -534,11 +676,14 @@ export function GenieChatPage() {
           <div className="chat-side-rail">
             <LiveCartPanel
               cart={cart}
+              restaurantName={cart?.restaurant_name ?? null}
               isLoading={isCartLoading}
               errorMessage={cartError}
               actionErrorMessage={cartActionError}
               isClearing={isClearingCart}
+              isSending={isSending}
               onClearCart={() => void clearCart()}
+              onReviewOrder={reviewOrder}
             />
             <OrderTrackingPanel
               order={trackingOrder}
