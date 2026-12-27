@@ -79,9 +79,9 @@ Latest run (`--limit 40`, recorded in `backend/eval-results.json`):
 | Pass / Fail / Inconclusive / Error | 36 / 2 / 2 / 0 |
 | Task success rate | 0.90 |
 | Constraint check failures | 2 |
-| Average tool calls | 4.18 |
-| Average latency | 15,628 ms |
-| Reported tokens (input / output) | 201,110 / 9,864 |
+| Average tool calls | 4.43 |
+| Average latency | 18,608 ms |
+| Reported tokens (input / output) | 213,079 / 10,404 |
 | Estimated cost | null (no model prices supplied) |
 
 To include a cost estimate: `uv run python -m scripts.run_evaluations --limit 40 --input-price <USD per million> --output-price <USD per million>`.
@@ -110,3 +110,38 @@ uv run pytest
 ## Deployment notes
 
 Set `DATABASE_URL`, `EVAL_TOKEN_SECRET`, `OPENROUTER_API_KEY`, `MCP_PUBLIC_URL`, `MCP_ALLOWED_HOSTS`, `MCP_ALLOWED_ORIGINS`, Clerk keys/authorized parties, and the frontend `VITE_API_BASE_URL`/Clerk publishable key in the hosting provider's environment. Keep secrets out of the repository (`.env` is ignored).
+
+### Railway (backend)
+
+This repo includes `backend/Dockerfile`, `backend/.dockerignore`, and `backend/railway.json` for Railway.
+
+1. Create a Railway service from the GitHub repo and set **Root Directory** to `backend`.
+2. Railway detects `railway.json` / `Dockerfile` and builds the image; the service listens on `$PORT`.
+3. Set these environment variables (replace `<api-host>` and `<frontend-host>` with your Railway and frontend domains, without `https://` in the host entries):
+
+```dotenv
+DATABASE_URL=postgresql+psycopg://...neon.tech/neondb?sslmode=require
+EVAL_TOKEN_SECRET=<long-random-secret>
+EVAL_TOKEN_TTL_SECONDS=3600
+OPENROUTER_API_KEY=<key>
+OPENROUTER_MODEL=<model>
+OPENROUTER_BASE_URL=<base-url>
+CLERK_SECRET_KEY=<clerk-secret>
+CLERK_JWT_KEY=<clerk-jwt-key>
+CLERK_AUTHORIZED_PARTIES=https://<frontend-host>
+MCP_PUBLIC_URL=https://<api-host>/mcp
+MCP_AGENT_URL=https://<api-host>/mcp
+MCP_ALLOWED_HOSTS=<api-host>,<api-host>:443
+MCP_ALLOWED_ORIGINS=https://<frontend-host>
+TRAVEL_SPEED_KMPH=25
+```
+
+4. The Neon database is already seeded; if starting from an empty database, run `uv run python -m scripts.seed_data` locally against the Neon `DATABASE_URL` before the first deploy.
+5. Verify `https://<api-host>/api/health` and `POST https://<api-host>/api/eval/token`.
+6. Warm `/api/health` before running evals or hidden MCP tests because Railway Free sleeps after idle minutes.
+
+Free-tier note: Railway Free includes $5 of usage per month and sleeps after 5–10 minutes without outbound traffic. Our app connects to Neon over SSL, so traffic keeps it warm during active use. Keep `MCP_ALLOWED_HOSTS` updated to the exact Railway hostname.
+
+### Frontend
+
+Deploy `frontend/` to Cloudflare Pages / Vercel / Netlify (build command `npm run build`, output `dist`, root `frontend`) and set `VITE_CLERK_PUBLISHABLE_KEY` and `VITE_API_BASE_URL=https://<api-host>`. Add the frontend production origin to `CLERK_AUTHORIZED_PARTIES` and `MCP_ALLOWED_ORIGINS`.
