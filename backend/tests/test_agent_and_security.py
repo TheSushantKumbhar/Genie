@@ -1,21 +1,51 @@
 import pytest
 
 from app import security, settings
-from app.agent import is_confirmation_of_pending_preview, is_explicit_confirmation
+from app.agent import (
+    is_confirmation_of_pending_preview,
+    is_explicit_confirmation,
+    resolve_user_confirmation,
+)
 from app.schemas import EvalTokenInput, RestaurantToolOutput
 
 
 @pytest.mark.parametrize(
     "message",
-    ["yes", "Yes, place it", "please place the order", "confirm order", "confirm the order", "go ahead", "ok"],
+    [
+        "yes",
+        "Yes, place it",
+        "please place the order",
+        "confirm order",
+        "confirm the order",
+        "go ahead",
+        "ok",
+        "place order",
+        "order it",
+        "yes order it",
+        "go ahead and order",
+        "confirm and place",
+        "book it",
+        "I acknowledge the total",
+    ],
 )
 def test_explicit_confirmations(message):
     assert is_explicit_confirmation(message)
 
 
-@pytest.mark.parametrize("message", ["no", "add more", "make it two", "yes but change the dish"])
+@pytest.mark.parametrize(
+    "message",
+    ["no", "add more", "make it two", "yes but change the dish", "order chole bhature", "order something spicy"],
+)
 def test_non_confirmations(message):
     assert not is_explicit_confirmation(message)
+
+
+def test_pending_confirmation_is_required_to_confirm():
+    assert resolve_user_confirmation("confirmation-id", "yes") is True
+    assert resolve_user_confirmation("confirmation-id", "order it") is True
+    assert resolve_user_confirmation("confirmation-id", "I acknowledge the total") is True
+    assert resolve_user_confirmation("confirmation-id", "order chole bhature") is False
+    assert resolve_user_confirmation(None, "yes") is False
 
 
 def test_confirmation_requires_previous_prompt_reference():

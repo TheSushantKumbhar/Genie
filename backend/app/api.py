@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.agent import (
     build_genie_graph,
-    is_confirmation_of_pending_preview,
+    resolve_user_confirmation,
     serializable_history,
     text_content,
 )
@@ -247,6 +247,8 @@ def read_conversation(conversation_id: str, db: DbDep, user_id: UserDep) -> dict
         "id": conversation.id,
         "title": _conversation_title(messages),
         "messages": messages,
+        "pending_confirmation": bool(conversation.pending_confirmation_id),
+        "requires_budget_ack": bool(conversation.pending_requires_budget_ack),
         "created_at": conversation.created_at.isoformat(),
         "updated_at": conversation.updated_at.isoformat(),
     }
@@ -297,13 +299,7 @@ def chat(
     conversation_id = conversation.id
     pending_id = conversation.pending_confirmation_id
     pending_budget_ack = conversation.pending_requires_budget_ack
-    previous_assistant_message = ""
-    if len(history) > 1 and history[-2].get("role") == "assistant":
-        previous_assistant_message = history[-2].get("content", "")
-    user_confirmed = is_confirmation_of_pending_preview(
-        data.message,
-        previous_assistant_message,
-    )
+    user_confirmed = resolve_user_confirmation(pending_id, data.message)
     db.commit()
 
     graph, runtime = build_genie_graph(

@@ -47,7 +47,9 @@ confirmation turn. Above ₹2,000, explain the total and ask for a separate ackn
 show the preview again and ask for final confirmation.
 
 For edits such as “make it two” or swapping a dish, use the existing cart and menu tools, then show the updated preview again. 
-Never add dishes on the user's behalf when the request is ambiguous."""
+Never add dishes on the user's behalf when the request is ambiguous.
+
+A message such as "order chole bhature" or "place my order with X" is a new order request, not confirmation of a preview. Even if the cart already contains that dish, call preview_order and end the turn by asking the user to reply yes. Never call place_order in the same turn as preview_order: place_order only works in a later turn after the user confirms the preview. If place_order returns an error saying confirmation is needed, ask the user to confirm the preview in a new message. Never tell the user that the ordering function is unavailable or that the session cannot place orders."""
 
 
 MAX_TOOL_CALLS_PER_TURN = 10
@@ -58,18 +60,40 @@ def is_explicit_confirmation(message: str) -> bool:
     normalized = " ".join(normalized.split())
     return bool(
         re.fullmatch(
-            r"(?:please\s+)?(?:yes|yeah|yep|sure|okay|ok|confirm|go ahead|proceed|place it|"
-            r"place the order|place this order|do it|haan)(?: please)?",
+            r"(?:please\s+)?(?:yes|yeah|yep|sure|okay|ok|confirm|go ahead|proceed|"
+            r"place it|place order|place the order|place this order|order it|book it|"
+            r"do it|haan)(?: please)?",
             normalized,
         )
         or re.fullmatch(
             r"(?:yes|yeah|yep|sure|okay|ok|confirm)\s+(?:please\s+)?"
-            r"(?:go ahead|proceed|confirm|place (?:it|the order|this order|my order)|do it)"
-            r"(?:\s+please)?",
+            r"(?:go ahead|proceed|confirm|place (?:it|the order|this order|my order)|"
+            r"order it|book it|do it)(?:\s+please)?",
             normalized,
         )
         or re.fullmatch(r"confirm\s+(?:the\s+|this\s+)?order(?:\s+please)?", normalized)
+        or re.fullmatch(
+            r"go ahead and\s+(?:place|order|book)(?:\s+(?:it|the order|this order|my order))?(?:\s+please)?",
+            normalized,
+        )
+        or re.fullmatch(
+            r"(?:place|order|book)\s+(?:it|the order|this order|my order)(?:\s+please)?",
+            normalized,
+        )
+        or re.fullmatch(
+            r"confirm\s+and\s+(?:place|order)(?:\s+it|\s+the order|\s+this order)?(?:\s+please)?",
+            normalized,
+        )
+        or re.fullmatch(
+            r"(?:yes\s+)?(?:i\s+)?(?:acknowledge|accept)(?:\s+the)?\s+(?:total|amount|budget)(?:\s+please)?",
+            normalized,
+        )
     )
+
+
+def resolve_user_confirmation(pending_confirmation_id: str | None, message: str) -> bool:
+    """A preview exists on the conversation; a short explicit confirmation accepts it."""
+    return bool(pending_confirmation_id) and is_explicit_confirmation(message)
 
 
 def is_confirmation_of_pending_preview(message: str, previous_assistant_message: str) -> bool:
@@ -239,28 +263,27 @@ def build_genie_graph(
             runtime["cart_changed"] = False
         return _json_tool_result(result)
 
-    tools = [search_restaurants, get_menu, add_to_cart, view_cart, preview_order]
+    @tool
+    def place_order(confirmation_id: str | None = None) -> str:
+        """Place the order after the user confirms a previous cart preview in a later message."""
+        stored_confirmation_id = runtime.get("pending_confirmation_id")
+        if not runtime.get("user_confirmed") or not stored_confirmation_id or runtime.get("pending_requires_budget_ack"):
+            return _json_tool_result({
+                "error": "The user has not confirmed this preview yet. Show the cart preview and ask the user to reply yes in a new message."
+            })
+        result = invoke_mcp("place_order", {"confirmation_id": stored_confirmation_id})
+        if isinstance(result, dict) and "error" not in result:
+            runtime["pending_confirmation_id"] = None
+            runtime["pending_requires_budget_ack"] = False
+            runtime["order_placed"] = True
+            runtime["placed_order"] = result
+        else:
+            # Do not let a stale or rejected confirmation be retried as if it were fresh.
+            runtime["pending_confirmation_id"] = None
+            runtime["pending_requires_budget_ack"] = False
+        return _json_tool_result(result)
 
-    if user_confirmed and pending_confirmation_id and not pending_requires_budget_ack:
-        @tool
-        def place_order() -> str:
-            """Place the order using the confirmation ID from the preview shown to the user."""
-            confirmation_id = runtime.get("pending_confirmation_id")
-            if not runtime.get("user_confirmed") or not confirmation_id or runtime.get("pending_requires_budget_ack"):
-                return _json_tool_result({"error": "A fresh cart preview and explicit confirmation are required."})
-            result = invoke_mcp("place_order", {"confirmation_id": confirmation_id})
-            if isinstance(result, dict) and "error" not in result:
-                runtime["pending_confirmation_id"] = None
-                runtime["pending_requires_budget_ack"] = False
-                runtime["order_placed"] = True
-                runtime["placed_order"] = result
-            else:
-                # Do not let a stale or rejected confirmation be retried as if it were fresh.
-                runtime["pending_confirmation_id"] = None
-                runtime["pending_requires_budget_ack"] = False
-            return _json_tool_result(result)
-
-        tools.append(place_order)
+    tools = [search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order]
 
     if user_confirmed and pending_confirmation_id and pending_requires_budget_ack:
         runtime["allow_budget_ack"] = True

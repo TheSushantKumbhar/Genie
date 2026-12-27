@@ -179,5 +179,7 @@ class ConversationOutput(BaseModel):
     id: str
     title: str
     messages: list[ChatMessageOutput]
+    pending_confirmation: bool = False
+    requires_budget_ack: bool = False
     created_at: str
     updated_at: str
