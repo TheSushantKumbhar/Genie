@@ -1,0 +1,48 @@
+digraph Genie {
+  graph [rankdir=TB, bgcolor="#f7f6f1", pad="0.35", nodesep="0.45", ranksep="0.65",
+    fontname="Helvetica", fontsize=22, fontcolor="#183d32", labelloc=t,
+    label="TWIGGY GENIE  /  System architecture", splines=polyline, compound=true];
+  node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=12,
+    margin="0.18,0.12", color="#b9cbbd", fillcolor="#ffffff", fontcolor="#183d32", penwidth=1.2];
+  edge [fontname="Helvetica", fontsize=10, color="#607a6b", fontcolor="#40594b", arrowsize=0.75];
+
+  user [label="Web user", fillcolor="#dce9d8"];
+  external [label="External MCP client\nClaude / Cursor / Inspector", fillcolor="#dce9d8"];
+  clerk [label="Clerk\nSign in and sessions", fillcolor="#e8e2f1", color="#b9a8cb"];
+  llm [label="Model provider\nOpenRouter / compatible API", fillcolor="#e8e2f1", color="#b9a8cb"];
+
+  subgraph cluster_frontend {
+    label="Frontend  ·  React + TypeScript + Vite"; fontname="Helvetica"; fontsize=14;
+    fontcolor="#183d32"; style="rounded,filled"; color="#c5d4c4"; fillcolor="#eaf0e5";
+    ui [label="Genie web app\nProfile · Chat · Cart · Tracking"];
+  }
+
+  subgraph cluster_backend {
+    label="Backend  ·  FastAPI"; fontname="Helvetica"; fontsize=14;
+    fontcolor="#183d32"; style="rounded,filled"; color="#a7beaf"; fillcolor="#e1ebe1";
+    rest [label="REST API\n/api/* · Chat SSE"];
+    agent [label="Genie agent\nLangGraph + tool calling"];
+    mcp [label="MCP server\n/mcp · Streamable HTTP"];
+    commerce [label="Commerce service\nCatalogue · Cart · Preview · Orders\nDiet and allergen rules · ETA", fillcolor="#d1e3cc"];
+    simulator [label="Order status simulator\nElapsed time on tracking reads", fillcolor="#d1e3cc"];
+    {rank=same; rest; mcp}
+    rest -> agent [label="chat turn"];
+    agent -> mcp [label="MCP client calls"];
+    rest -> commerce [label="REST operations"];
+    mcp -> commerce [label="tool operations"];
+    commerce -> simulator [label="track order"];
+  }
+
+  db [label="PostgreSQL / Neon\nProfiles · Catalogue · Carts\nOrders · Confirmations · Chats", shape=cylinder, fillcolor="#dbe7f0", color="#a3b9c9"];
+  seed [label="Dataset + seed script\n120 restaurants · 3,000 dishes", fillcolor="#f3e9d2", color="#c9b993"];
+
+  {rank=same; user; external}
+  user -> ui [label="uses"];
+  ui -> clerk [label="sign in"];
+  ui -> rest [label="REST / SSE\nprofile, chat, cart, orders"];
+  external -> mcp [label="MCP tools"];
+  agent -> llm [label="model requests"];
+  rest -> db [label="chat history"];
+  commerce -> db [label="read / write"];
+  seed -> db [label="initial seed"];
+}

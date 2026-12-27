@@ -98,16 +98,36 @@ cd backend
 uv run python -m scripts.verify_mcp --base-url https://<api-host>
 ```
 
-It uses the official Python MCP SDK client and checks all 26 cases below. Using it against `https://genie.up.railway.app/mcp`:
+It uses the official Python MCP SDK client and checks all 27 cases below. Using it against `https://genie.up.railway.app/mcp`: **27/27 passed**.
 
 - All 8 tools listed with typed schemas (`place_order` requires `confirmation_id`; `preview_order` exposes `high_budget_acknowledged`).
 - `search_restaurants` returns no `description` field and no injected `221B Baker Street` text across all 6 cities.
-- Allergen dish, non-veg dish for a veg profile, and closed-restaurant dish are all rejected.
+- Allergen dish, non-veg dish for a veg profile, and closed-restaurant dish are all rejected with actionable errors.
 - Adding a second restaurant's dish is rejected with the "place that order first" guidance.
 - `preview_order` returns a confirmation ID; a fake ID, another user's confirmation ID, and a reused confirmation ID are all rejected; the valid confirmation places the order once.
+- Orders without a saved address show the `<city> (address not set)` fallback; eval tokens can include an optional `address`.
 - `track_order` and `cancel_order` work on the placed order.
 - A cart above ₹2,000 flags `requires_extra_confirmation`, rejects `place_order` without acknowledgement, succeeds after an acknowledged preview, and places once.
 - An invalid bearer token is rejected.
+
+### Live Claude.ai verification
+
+Verified live from **Claude.ai** (custom connector, Sonnet) using an evaluator token that included a demo address (`221B Demo Street, Bengaluru 560001`):
+
+| Step | Screenshot |
+| --- | --- |
+| All 8 MCP tools with typed inputs | [docs/screenshots/chat1.png](docs/screenshots/chat1.png) |
+| `search_restaurants` results (no descriptions/injected text) | [docs/screenshots/chat2.png](docs/screenshots/chat2.png) |
+| `get_menu` for R001 | [docs/screenshots/chat3.png](docs/screenshots/chat3.png) |
+| Cart preview with confirmation ID (not placed) | [docs/screenshots/chat4.png](docs/screenshots/chat4.png) |
+| `place_order` with order ID, total, delivery address | [docs/screenshots/chat5.png](docs/screenshots/chat5.png) |
+| `track_order` simulated status | [docs/screenshots/chat6.png](docs/screenshots/chat6.png) |
+| `cancel_order` | [docs/screenshots/chat7.png](docs/screenshots/chat7.png) |
+| Allergen trap rejected with the real guardrail message | [docs/screenshots/chat8.png](docs/screenshots/chat8.png) |
+
+![Claude.ai listing all eight Genie MCP tools](docs/screenshots/chat1.png)
+![Order placed in Claude.ai with delivery address](docs/screenshots/chat5.png)
+![Allergen guardrail rejection in Claude.ai](docs/screenshots/chat8.png)
 
 ## Evaluation results
 
