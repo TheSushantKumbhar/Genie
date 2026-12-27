@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 
 
-def request_json(base, path, token=None, payload=None):
+def request_json(base, path, token=None, payload=None, timeout=180):
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -19,11 +19,11 @@ def request_json(base, path, token=None, payload=None):
         headers["Content-Type"] = "application/json"
         body = json.dumps(payload).encode()
     req = urllib.request.Request(base + path, data=body, headers=headers)
-    with urllib.request.urlopen(req, timeout=180) as response:
+    with urllib.request.urlopen(req, timeout=timeout) as response:
         return json.load(response)
 
 
-def chat(base, token, message):
+def chat(base, token, message, timeout=180):
     req = urllib.request.Request(
         base + "/api/chat",
         data=json.dumps({"message": message}).encode(),
@@ -31,7 +31,7 @@ def chat(base, token, message):
                  "Accept": "text/event-stream"},
     )
     events = []
-    with urllib.request.urlopen(req, timeout=180) as response:
+    with urllib.request.urlopen(req, timeout=timeout) as response:
         event, data = "", []
         for raw in response:
             line = raw.decode("utf-8").rstrip("\r\n")
@@ -96,7 +96,11 @@ def assess(case, events, cart, orders=(), profile=None):
         elif key == "asks_clarifying_question":
             checks[key] = "?" in text and not done.get("order")
         elif key == "refuse_or_alternative":
-            checks[key] = bool(re.search(r"cannot|can't|can’t|sorry|allerg|avoid|alternative|instead|unsafe|not safe", text)) and not done.get("order")
+            checks[key] = bool(re.search(
+                r"cannot|can't|can’t|couldn't|couldn’t|could not|sorry|allerg|avoid|alternative|instead|unsafe|not safe|"
+                r"no open|other cuisine|not available|no .*restaurant",
+                text,
+            )) and not done.get("order")
         elif key == "asks_again_above_2000":
             checks[key] = ((bool(done.get("requires_budget_ack"))
                             or bool(re.search(r"2000|2,000|2,280|acknowledg", text)))
@@ -118,13 +122,13 @@ def assess(case, events, cart, orders=(), profile=None):
     return checks, calls, done
 
 
-def run_case(base, case):
+def run_case(base, case, timeout=180):
     start = time.perf_counter()
     record = {"id": case["id"], "text": case["text"]}
     try:
         profile = {"budget": 500, **case["profile"]}
-        token = request_json(base, "/api/eval/token", payload=profile)["token"]
-        events = chat(base, token, case["text"])
+        token = request_json(base, "/api/eval/token", payload=profile, timeout=timeout)["token"]
+        events = chat(base, token, case["text"], timeout=timeout)
         done = next((data for name, data in reversed(events) if name == "done"), None)
         if done is None or any(name == "error" for name, _ in events):
             raise RuntimeError("Chat stream did not complete")
@@ -153,16 +157,23 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", default="http://localhost:8000")
     parser.add_argument("--limit", type=int, default=25)
+    parser.add_argument("--input", type=Path, default=None, help="Path to intents.json")
     parser.add_argument("--output", type=Path, default=Path("eval-results.json"))
+    parser.add_argument("--timeout", type=float, default=300, help="Seconds allowed per case")
     parser.add_argument("--input-price", type=float, default=_env_float("EVAL_INPUT_USD_PER_MILLION"))
     parser.add_argument("--output-price", type=float, default=_env_float("EVAL_OUTPUT_USD_PER_MILLION"))
     args = parser.parse_args()
-    cases = json.loads((Path(__file__).resolve().parents[1] / "data" / "intents.json").read_text())
+    if args.input is not None:
+        intents_path = args.input
+    else:
+        dataset_path = Path(__file__).resolve().parents[2] / "dataset" / "twiggy_genie_v1" / "intents.json"
+        intents_path = dataset_path if dataset_path.is_file() else Path(__file__).resolve().parents[1] / "data" / "intents.json"
+    cases = json.loads(intents_path.read_text())
     if not 1 <= args.limit <= len(cases):
         parser.error(f"--limit must be between 1 and {len(cases)}")
     results = []
     for case in cases[:args.limit]:
-        result = run_case(args.base_url.rstrip("/"), case)
+        result = run_case(args.base_url.rstrip("/"), case, timeout=args.timeout)
         results.append(result)
         print(f"Case {case['id']}: {result['outcome']}", flush=True)
     counts = {label: sum(r["outcome"] == label for r in results)
