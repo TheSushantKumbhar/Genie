@@ -29,11 +29,29 @@ type ChatMessageListProps = {
   menuError: string
 }
 
-const suggestedPrompts = [
-  'Something spicy and vegetarian under ₹300',
-  'Dinner with no peanuts, delivered quickly',
-  'A popular Jain-friendly meal',
-]
+const hinglishPrompt = 'Mujhe spicy veg khana chahiye'
+
+function greetingForNow() {
+  const hour = new Date().getHours()
+  if (hour >= 5 && hour < 12) return 'Good morning'
+  if (hour >= 12 && hour < 17) return 'Good afternoon'
+  if (hour >= 17 && hour < 21) return 'Good evening'
+  return 'Late-night cravings?'
+}
+
+function suggestedPromptsForNow() {
+  const hour = new Date().getHours()
+  if (hour >= 5 && hour < 11) {
+    return ['A light breakfast under ₹200', 'Something warm and quick', hinglishPrompt]
+  }
+  if (hour >= 11 && hour < 16) {
+    return ['A quick lunch under ₹300', 'Something spicy and vegetarian under ₹300', hinglishPrompt]
+  }
+  if (hour >= 16 && hour < 19) {
+    return ['Evening snacks under ₹150', 'Something light and Jain-friendly', hinglishPrompt]
+  }
+  return ['Dinner with no peanuts, delivered quickly', 'A popular Jain-friendly meal', hinglishPrompt]
+}
 
 function renderInlineFormatting(line: string) {
   const pieces = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
@@ -132,13 +150,14 @@ export function ChatMessageList({
   }, [messages])
 
   if (messages.length === 0) {
+    const suggestedPrompts = suggestedPromptsForNow()
     return (
       <div className="chat-welcome">
         <div className="chat-welcome-orb" aria-hidden="true"><Sparkles size={25} /></div>
-        <p className="chat-welcome-kicker">YOUR FOOD, YOUR WAY</p>
+        <p className="chat-welcome-kicker">{greetingForNow().toUpperCase()} · YOUR FOOD, YOUR WAY</p>
         <h2>What sounds good?</h2>
         <p className="chat-welcome-copy">
-          Tell Genie what you’re craving. Your diet and avoid list are already in mind.
+          Tell Genie what you’re craving — in English or Hinglish. Your diet and avoid list are already in mind.
         </p>
         <div className="suggested-prompts" aria-label="Try one of these">
           {suggestedPrompts.map((prompt) => (

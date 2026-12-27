@@ -4,6 +4,7 @@ import json
 import logging
 import time
 from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any, Literal
 from uuid import uuid4
 
@@ -192,6 +193,21 @@ def _chat_stream(
         yield _event("error", {"message": "The assistant couldn't complete this turn. Please try again."})
 
 
+def _meal_period(hour: int) -> str:
+    if 5 <= hour < 11:
+        return "breakfast time"
+    if 11 <= hour < 16:
+        return "lunch time"
+    if 16 <= hour < 19:
+        return "evening snacks time"
+    return "dinner time"
+
+
+def _ist_time_context() -> str:
+    now = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    return f"Current local time: {now.strftime('%H:%M')} IST ({_meal_period(now.hour)})"
+
+
 def _conversation_messages(raw: Any) -> list[dict[str, str]]:
     return [
         {"role": item["role"], "content": str(item.get("content", ""))}
@@ -309,7 +325,7 @@ def chat(
         profile_context=(
             f"City: {profile.city}; diet: {profile.diet}; "
             f"allergens: {', '.join(profile.allergens or []) or 'none'}; "
-            f"default budget: ₹{profile.default_budget}"
+            f"default budget: ₹{profile.default_budget}. {_ist_time_context()}"
         ),
         pending_confirmation_id=pending_id,
         pending_requires_budget_ack=pending_budget_ack,

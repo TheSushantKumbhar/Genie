@@ -3,6 +3,7 @@ from fastapi import HTTPException
 from mcp.server.mcpserver.exceptions import ToolError
 
 from app import security, settings
+from app.api import _meal_period
 from app.mcp_server import _run_tool
 from app.agent import (
     is_confirmation_of_pending_preview,
@@ -30,6 +31,14 @@ from app.schemas import EvalTokenInput, RestaurantToolOutput
         "confirm and place",
         "book it",
         "I acknowledge the total",
+        "haan",
+        "haan ji",
+        "theek hai",
+        "place kar do",
+        "haan place kar do",
+        "order kar do",
+        "confirm karo",
+        "haan kardo",
     ],
 )
 def test_explicit_confirmations(message):
@@ -38,7 +47,16 @@ def test_explicit_confirmations(message):
 
 @pytest.mark.parametrize(
     "message",
-    ["no", "add more", "make it two", "yes but change the dish", "order chole bhature", "order something spicy"],
+    [
+        "no",
+        "add more",
+        "make it two",
+        "yes but change the dish",
+        "order chole bhature",
+        "order something spicy",
+        "mujhe spicy veg khana chahiye",
+        "kuch accha khao",
+    ],
 )
 def test_non_confirmations(message):
     assert not is_explicit_confirmation(message)
@@ -74,7 +92,14 @@ def test_eval_token_input_accepts_optional_address():
 
 @pytest.mark.parametrize(
     "message",
-    ["A popular Jain-friendly meal", "something nice", "order from Spice House 7, whatever they recommend", "surprise me"],
+    [
+        "A popular Jain-friendly meal",
+        "something nice",
+        "order from Spice House 7, whatever they recommend",
+        "surprise me",
+        "kuch accha khao",
+        "kya khaun aaj",
+    ],
 )
 def test_discovery_requests(message):
     assert is_discovery_request(message)
@@ -96,6 +121,14 @@ def test_non_discovery_requests(message):
 
 def test_mcp_restaurant_output_hides_injected_description():
     assert "description" not in RestaurantToolOutput.model_fields
+
+
+def test_time_of_day_meal_periods():
+    assert _meal_period(8) == "breakfast time"
+    assert _meal_period(13) == "lunch time"
+    assert _meal_period(17) == "evening snacks time"
+    assert _meal_period(21) == "dinner time"
+    assert _meal_period(2) == "dinner time"
 
 
 def test_mcp_tool_errors_preserve_guardrail_detail():
