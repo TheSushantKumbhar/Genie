@@ -45,7 +45,7 @@
 <title>external</title>
 <path fill="#dce9d8" stroke="#b9cbbd" stroke-width="1.2" d="M382.83,-563.41C382.83,-563.41 239.17,-563.41 239.17,-563.41 233.17,-563.41 227.17,-557.41 227.17,-551.41 227.17,-551.41 227.17,-529.63 227.17,-529.63 227.17,-523.63 233.17,-517.63 239.17,-517.63 239.17,-517.63 382.83,-517.63 382.83,-517.63 388.83,-517.63 394.83,-523.63 394.83,-529.63 394.83,-529.63 394.83,-551.41 394.83,-551.41 394.83,-557.41 388.83,-563.41 382.83,-563.41"/>
 <text xml:space="preserve" text-anchor="middle" x="311" y="-543.37" font-family="Helvetica,sans-Serif" font-size="12.00" fill="#183d32">External MCP client</text>
-<text xml:space="preserve" text-anchor="middle" x="311" y="-529.12" font-family="Helvetica,sans-Serif" font-size="12.00" fill="#183d32">Claude / Cursor / Inspector</text>
+<text xml:space="preserve" text-anchor="middle" x="311" y="-529.12" font-family="Helvetica,sans-Serif" font-size="12.00" fill="#183d32">Claude / Claude Code / Inspector</text>
 </g>
 <!-- mcp -->
 <g id="node8" class="node">

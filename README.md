@@ -51,7 +51,7 @@ Set the Clerk publishable key, `VITE_API_BASE_URL`, and Clerk authorized origins
 | --- | --- |
 | M1 Auth & profile (Clerk, address, diet, allergens, default budget, per-user isolation) | Done |
 | M2 Commerce API (filters, ETA, menus, carts, simulator lifecycle, closed restaurants) | Done |
-| M3 MCP server (8 typed tools, per-user bearer auth, DB-bound confirmation flow, real client) | Done — verified live in Claude.ai and with `scripts/verify_mcp.py` (27/27) |
+| M3 MCP server (8 typed tools, per-user bearer auth, DB-bound confirmation flow, real client) | Done — verified live in Claude.ai, Claude Code, and with `scripts/verify_mcp.py` (27/27) |
 | M4 Genie agent (streaming chat, tool trace, clarifying vs acting, preview + confirm, multi-turn) | Done |
 | M5 Guardrails in code (allergen/diet, single cart, closed restaurant, ₹2,000, confirmation, injection) | Done |
 | M6 Evals (40 intents, success/constraints/tool calls/latency/tokens) | Done — 36 pass / 2 fail / 2 inconclusive (0.90); cost requires model prices |
@@ -84,11 +84,13 @@ Set the Clerk publishable key, `VITE_API_BASE_URL`, and Clerk authorized origins
 `POST /api/eval/token` creates a fresh isolated user with the supplied profile and returns a bearer token accepted by both REST and the MCP endpoint at `/mcp`:
 
 ```bash
-curl -X POST http://localhost:8000/api/eval/token \
+curl -s -X POST https://genie.up.railway.app/api/eval/token \
   -H 'Content-Type: application/json' \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 # -> {"token":"..."}
 ```
+
+For a local backend, replace the URL with `http://localhost:8000/api/eval/token`.
 
 Use that token as `Authorization: Bearer <token>` for REST calls and the MCP Streamable HTTP endpoint `POST /mcp`.
 
@@ -104,28 +106,49 @@ Endpoint: `/mcp` (Streamable HTTP, bearer auth per user). Tools: `search_restaur
 - Restaurant descriptions are omitted from MCP search output because some supplied descriptions contain prompt injections.
 - Guardrail rejections (allergen/diet/closed restaurant/cart conflict/confirmation/₹2,000) are returned as MCP tool errors with their actionable message.
 
-### Connect from MCP Inspector
+### Check with MCP Inspector
 
-1. Get an evaluator token:
+1. Warm the backend (Railway Free sleeps when idle) and get an evaluator token:
 
    ```bash
-   curl -s -X POST https://<api-host>/api/eval/token \
+   curl -s https://genie.up.railway.app/api/health
+   curl -s -X POST https://genie.up.railway.app/api/eval/token \
      -H 'Content-Type: application/json' \
      -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
    ```
 
-2. Run `npx @modelcontextprotocol/inspector`.
-3. Transport: **Streamable HTTP**; URL: `https://<api-host>/mcp`; add header `Authorization: Bearer <token>`.
-4. Connect and open **Tools** — all 8 tools should be listed (with typed input schemas), and you can call them interactively.
+   Copy the `token` value from the response (valid for 1 hour).
 
-### Claude Desktop / Cursor config
+2. Launch MCP Inspector (needs Node.js 18+):
+
+   ```bash
+   npx @modelcontextprotocol/inspector
+   ```
+
+   It opens the Inspector UI in your browser (default `http://localhost:6274`).
+
+3. Connect to the server in the Inspector sidebar:
+   - **Transport type:** `Streamable HTTP`
+   - **URL:** `https://genie.up.railway.app/mcp`
+   - Expand **Authentication** → add header name `Authorization`, value `Bearer <your-token>` (include the space after `Bearer`).
+   - Click **Connect**; the connection status should turn connected.
+
+4. Verify tools:
+   - Open **Tools** → **List Tools** → you should see all 8: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`, with typed input schemas.
+   - Call `search_restaurants` with `{"city":"Bengaluru","veg_type":"veg"}` → results have no `description` field.
+   - Call `get_menu` with `{"restaurant_id":"R001"}` → safe dishes for the profile.
+   - Call `add_to_cart` with a returned dish id and `{"quantity":1}`, then `preview_order` → returns a confirmation ID.
+   - Call `place_order` with `{"confirmation_id":"00000000-0000-0000-0000-000000000000"}` → rejected; then `preview_order` + `place_order` with the valid ID → order placed; repeat the same ID → rejected; `track_order`/`cancel_order` with the order ID.
+   - Try a non-veg/peanut dish id (e.g. `D0002` or `D0010`) → rejected with the guardrail message.
+
+### Claude Desktop config
 
 ```json
 {
   "mcpServers": {
     "twiggy": {
       "type": "http",
-      "url": "https://<api-host>/mcp",
+      "url": "https://genie.up.railway.app/mcp",
       "headers": { "Authorization": "Bearer <eval-token>" }
     }
   }
@@ -138,7 +161,7 @@ Reproduce the MCP verification against any deployment (defaults to `http://local
 
 ```bash
 cd backend
-uv run python -m scripts.verify_mcp --base-url https://<api-host>
+uv run python -m scripts.verify_mcp --base-url https://genie.up.railway.app
 ```
 
 It uses the official Python MCP SDK client and checks all 27 cases below. Using it against `https://genie.up.railway.app/mcp`: **27/27 passed**.
@@ -153,9 +176,9 @@ It uses the official Python MCP SDK client and checks all 27 cases below. Using 
 - A cart above ₹2,000 flags `requires_extra_confirmation`, rejects `place_order` without acknowledgement, succeeds after an acknowledged preview, and places once.
 - An invalid bearer token is rejected.
 
-### Live Claude.ai verification
+### Live Claude.ai / Claude Code verification
 
-Verified live from **Claude.ai** (custom connector, Sonnet) using an evaluator token that included a demo address (`221B Demo Street, Bengaluru 560001`):
+Verified live from both **Claude.ai** (custom connector, Sonnet) and **Claude Code** using an evaluator token that included a demo address (`221B Demo Street, Bengaluru 560001`):
 
 | Step | Screenshot |
 | --- | --- |
@@ -216,7 +239,7 @@ Notes on the run:
 
 - **Runtime agent:** LangGraph agent calling the configured OpenRouter model (`OPENROUTER_MODEL`, default `deepseek/deepseek-v4.1-flash-1214`; key/base URL from `OPENROUTER_API_KEY` / `OPENROUTER_BASE_URL`). The agent calls the same MCP tools exposed at `/mcp`; it does not touch the database/cart directly.
 - **Evaluation:** token usage reported by the chat stream is recorded per case in `backend/eval-results.json` (input/output tokens). Cost is computed only when per-million prices are supplied to the eval runner.
-- **Live MCP verification:** Claude.ai custom connector (Sonnet) was used to verify the deployed `/mcp` endpoint; screenshots are in `docs/screenshots/`.
+- **Live MCP verification:** Claude.ai custom connector (Sonnet) and Claude Code were used to verify the deployed `/mcp` endpoint; screenshots are in `docs/screenshots/`.
 - **Implementation:** developed with the OpenCode AI coding assistant; all code, tests, prompts, and guardrails are in this repository.
 
 ## Tests
