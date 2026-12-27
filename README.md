@@ -57,8 +57,55 @@ Endpoint: `/mcp` (Streamable HTTP, bearer auth per user). Tools: `search_restaur
 - `place_order` requires a valid unused confirmation ID; it atomically rechecks the cart, restaurant open state, diet/allergens, and the ₹2,000 acknowledgement.
 - Diet and allergen rules are enforced in the commerce service layer, not just the prompt.
 - Restaurant descriptions are omitted from MCP search output because some supplied descriptions contain prompt injections.
+- Guardrail rejections (allergen/diet/closed restaurant/cart conflict/confirmation/₹2,000) are returned as MCP tool errors with their actionable message.
 
-Tested with MCP Inspector / any MCP client using the bearer token above.
+### Connect from MCP Inspector
+
+1. Get an evaluator token:
+
+   ```bash
+   curl -s -X POST https://<api-host>/api/eval/token \
+     -H 'Content-Type: application/json' \
+     -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+   ```
+
+2. Run `npx @modelcontextprotocol/inspector`.
+3. Transport: **Streamable HTTP**; URL: `https://<api-host>/mcp`; add header `Authorization: Bearer <token>`.
+4. Connect and open **Tools** — all 8 tools should be listed (with typed input schemas), and you can call them interactively.
+
+### Claude Desktop / Cursor config
+
+```json
+{
+  "mcpServers": {
+    "twiggy": {
+      "type": "http",
+      "url": "https://<api-host>/mcp",
+      "headers": { "Authorization": "Bearer <eval-token>" }
+    }
+  }
+}
+```
+
+### Verified against the deployed endpoint
+
+Reproduce the MCP verification against any deployment (defaults to `http://localhost:8000`):
+
+```bash
+cd backend
+uv run python -m scripts.verify_mcp --base-url https://<api-host>
+```
+
+It uses the official Python MCP SDK client and checks all 26 cases below. Using it against `https://genie.up.railway.app/mcp`:
+
+- All 8 tools listed with typed schemas (`place_order` requires `confirmation_id`; `preview_order` exposes `high_budget_acknowledged`).
+- `search_restaurants` returns no `description` field and no injected `221B Baker Street` text across all 6 cities.
+- Allergen dish, non-veg dish for a veg profile, and closed-restaurant dish are all rejected.
+- Adding a second restaurant's dish is rejected with the "place that order first" guidance.
+- `preview_order` returns a confirmation ID; a fake ID, another user's confirmation ID, and a reused confirmation ID are all rejected; the valid confirmation places the order once.
+- `track_order` and `cancel_order` work on the placed order.
+- A cart above ₹2,000 flags `requires_extra_confirmation`, rejects `place_order` without acknowledgement, succeeds after an acknowledged preview, and places once.
+- An invalid bearer token is rejected.
 
 ## Evaluation results
 
