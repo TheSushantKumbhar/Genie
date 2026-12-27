@@ -806,6 +806,104 @@
   background: rgb(255 255 255 / 95%);
 }
 
+.order-confirmation-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 0.65rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid #c9dcc3;
+  border-radius: 0.75rem;
+  background: linear-gradient(135deg, #f4faf1, #eef5e9);
+  animation: chat-rise-in 240ms ease-out both;
+}
+
+.order-confirmation-icon {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid #cfe0c8;
+  border-radius: 0.6rem;
+  background: #fff;
+  color: #4d7a4b;
+}
+
+.order-confirmation-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 0.08rem;
+}
+
+.order-confirmation-eyebrow {
+  color: #7d907a;
+  font-size: 0.46rem;
+  font-weight: 730;
+  letter-spacing: 0.1em;
+}
+
+.order-confirmation-copy strong {
+  color: #1d4033;
+  font-size: 0.72rem;
+  font-weight: 670;
+}
+
+.order-confirmation-summary {
+  color: #6c7f6b;
+  font-size: 0.56rem;
+}
+
+.order-confirmation-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.order-confirmation-change,
+.order-confirmation-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.6rem;
+  font: inherit;
+  font-size: 0.58rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease, opacity 160ms ease;
+}
+
+.order-confirmation-change {
+  border: 1px solid #d5e2cf;
+  background: #fff;
+  color: #55705a;
+}
+
+.order-confirmation-change:hover:not(:disabled) {
+  border-color: #b5cdae;
+  background: #f7faf5;
+}
+
+.order-confirmation-confirm {
+  border: 1px solid #183d32;
+  background: #183d32;
+  color: #fff;
+}
+
+.order-confirmation-confirm:hover:not(:disabled) {
+  transform: translateY(-1px);
+  background: #2c5b41;
+}
+
+.order-confirmation-change:disabled,
+.order-confirmation-confirm:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .chat-composer {
   position: relative;
   display: grid;
@@ -1691,6 +1789,16 @@
     padding: 0.65rem;
   }
 
+  .order-confirmation-bar {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .order-confirmation-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
   .composer-hint {
     display: none;
   }
@@ -1960,6 +2068,47 @@
 .genie-chat-page[data-theme="dark"] .message-tool-trace > summary > span {
   background: #2a3a2e;
   color: #c0d9b4;
+}
+
+.genie-chat-page[data-theme="dark"] .order-confirmation-bar {
+  border-color: #3d5640;
+  background: linear-gradient(135deg, #1b2a20, #223126);
+}
+
+.genie-chat-page[data-theme="dark"] .order-confirmation-icon {
+  border-color: #405a42;
+  background: #1a241d;
+  color: #b3d0a8;
+}
+
+.genie-chat-page[data-theme="dark"] .order-confirmation-eyebrow,
+.genie-chat-page[data-theme="dark"] .order-confirmation-summary {
+  color: #9aaa9b;
+}
+
+.genie-chat-page[data-theme="dark"] .order-confirmation-copy strong {
+  color: #e5eee5;
+}
+
+.genie-chat-page[data-theme="dark"] .order-confirmation-change {
+  border-color: #40573f;
+  background: #1b241e;
+  color: #c0d1bf;
+}
+
+.genie-chat-page[data-theme="dark"] .order-confirmation-change:hover:not(:disabled) {
+  border-color: #5b7c54;
+  background: #25352a;
+}
+
+.genie-chat-page[data-theme="dark"] .order-confirmation-confirm {
+  border-color: #a5c49a;
+  background: #a5c49a;
+  color: #142319;
+}
+
+.genie-chat-page[data-theme="dark"] .order-confirmation-confirm:hover:not(:disabled) {
+  background: #bad7ad;
 }
 
 .genie-chat-page[data-theme="dark"] .chat-composer {

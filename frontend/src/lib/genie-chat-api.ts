@@ -68,6 +68,8 @@ export type ConversationDetail = {
   id: string
   title: string
   messages: StoredChatMessage[]
+  pending_confirmation: boolean
+  requires_budget_ack: boolean
   created_at: string
   updated_at: string
 }

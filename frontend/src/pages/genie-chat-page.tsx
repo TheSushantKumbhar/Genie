@@ -7,6 +7,7 @@ import { ChatComposer } from '@/components/chat/chat-composer'
 import { ChatHistorySidebar } from '@/components/chat/chat-history-sidebar'
 import { ChatMessageList, type ChatMessage } from '@/components/chat/chat-message-list'
 import { LiveCartPanel } from '@/components/chat/live-cart-panel'
+import { OrderConfirmationBar } from '@/components/chat/order-confirmation-bar'
 import { OrderTrackingPanel } from '@/components/chat/order-tracking-panel'
 import { ProfileFlowProgress } from '@/components/profile/profile-flow-progress'
 import {
@@ -48,6 +49,8 @@ export function GenieChatPage() {
   const [cartActionError, setCartActionError] = useState('')
   const [isClearingCart, setIsClearingCart] = useState(false)
   const [isSending, setIsSending] = useState(false)
+  const [pendingConfirmation, setPendingConfirmation] = useState(false)
+  const [pendingBudgetAck, setPendingBudgetAck] = useState(false)
   const [conversations, setConversations] = useState<ConversationSummary[]>([])
   const [isHistoryOpen, setIsHistoryOpen] = useState(() => window.innerWidth > 900)
   const [isHistoryLoading, setIsHistoryLoading] = useState(true)
@@ -310,6 +313,8 @@ export function GenieChatPage() {
             ],
           }))
         } else if (event.name === 'done' && typeof event.data.response === 'string') {
+          setPendingConfirmation(Boolean(event.data.pending_confirmation))
+          setPendingBudgetAck(Boolean(event.data.requires_budget_ack))
           const placedOrder = event.data.order as UserOrder | null | undefined
           if (placedOrder && typeof placedOrder.id === 'string') {
             setTrackingOrder(placedOrder)
@@ -359,6 +364,8 @@ export function GenieChatPage() {
       if (!token) throw new Error('Your sign-in session has expired. Please sign in again.')
       const detail = await getUserConversation(token, id)
       setConversationId(detail.id)
+      setPendingConfirmation(Boolean(detail.pending_confirmation))
+      setPendingBudgetAck(Boolean(detail.requires_budget_ack))
       setMessages(
         detail.messages.map((message, index) => ({
           id: detail.id + '-' + index,
@@ -380,6 +387,8 @@ export function GenieChatPage() {
     setConversationId(null)
     setMessages([])
     setDraft('')
+    setPendingConfirmation(false)
+    setPendingBudgetAck(false)
   }
 
   async function removeConversation(id: string) {
@@ -394,6 +403,8 @@ export function GenieChatPage() {
       if (id === conversationId) {
         setConversationId(null)
         setMessages([])
+        setPendingConfirmation(false)
+        setPendingBudgetAck(false)
       }
     } catch (error) {
       setHistoryError(error instanceof Error ? error.message : 'Could not delete that chat.')
@@ -495,6 +506,19 @@ export function GenieChatPage() {
             />
 
             <div className="conversation-composer-wrap">
+              {pendingConfirmation && cart && cart.items.length > 0 && (
+                <OrderConfirmationBar
+                  cart={cart}
+                  requiresBudgetAck={pendingBudgetAck}
+                  isSending={isSending}
+                  onConfirm={() =>
+                    void sendMessage(pendingBudgetAck ? 'I acknowledge the total' : 'yes')
+                  }
+                  onChangeOrder={() => {
+                    document.querySelector<HTMLTextAreaElement>('.chat-composer textarea')?.focus()
+                  }}
+                />
+              )}
               <ChatComposer
                 value={draft}
                 isSending={isSending}
