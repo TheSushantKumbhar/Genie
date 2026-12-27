@@ -4,6 +4,15 @@ Order food from any MCP-capable assistant or from Twiggy's own Genie chat. The r
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and [backend/README.md](backend/README.md) for backend setup details.
 
+## Live deployment
+
+- **Genie web app:** https://genie-ashen-chi.vercel.app
+- **Commerce API / health:** https://genie.up.railway.app/api/health
+- **MCP endpoint:** https://genie.up.railway.app/mcp
+- **Architecture diagram:** [docs/architecture.svg](docs/architecture.svg) ([docs/README.md](docs/README.md))
+
+The Railway backend runs on the Free plan and sleeps after 5–10 minutes without traffic, so the first request after idle wakes it (cold start). Health check: `curl https://genie.up.railway.app/api/health`.
+
 ## Components
 
 - `backend/` — FastAPI, PostgreSQL models, supplied catalogue seed, commerce API, MCP server (`/mcp`), Genie agent orchestration, and the evaluation runner.
@@ -35,6 +44,26 @@ npm run dev
 ```
 
 Set the Clerk publishable key, `VITE_API_BASE_URL`, and Clerk authorized origins in `frontend/.env` (see `frontend/.env.example`).
+
+## Feature status
+
+| Requirement | Status |
+| --- | --- |
+| M1 Auth & profile (Clerk, address, diet, allergens, default budget, per-user isolation) | Done |
+| M2 Commerce API (filters, ETA, menus, carts, simulator lifecycle, closed restaurants) | Done |
+| M3 MCP server (8 typed tools, per-user bearer auth, DB-bound confirmation flow, real client) | Done — verified live in Claude.ai and with `scripts/verify_mcp.py` (27/27) |
+| M4 Genie agent (streaming chat, tool trace, clarifying vs acting, preview + confirm, multi-turn) | Done |
+| M5 Guardrails in code (allergen/diet, single cart, closed restaurant, ₹2,000, confirmation, injection) | Done |
+| M6 Evals (40 intents, success/constraints/tool calls/latency/tokens) | Done — 36 pass / 2 fail / 2 inconclusive (0.90); cost requires model prices |
+| G1 Streaming replies + readable tool-call trace | Done |
+| G2 Preference memory from past orders | Not implemented |
+| G3 Pushed live order tracking (SSE/WebSocket) | Partial — UI polls every 10s |
+| Bonus (voice, Hinglish, group orders, time/weather suggestions) | Not implemented |
+
+## Test login
+
+- **Web app:** create a new account at https://genie-ashen-chi.vercel.app/sign-up (Clerk handles sign-up/login; no shared demo password). Complete profile setup with city, address, diet, allergens, and default budget.
+- **Automated/API tests and MCP:** use the evaluator token endpoint below; it creates a fresh isolated user and works for both REST and `/mcp` without a Clerk account.
 
 ## Evaluator test token
 
@@ -169,12 +198,21 @@ Notes on the run:
 - Confirmation IDs are single-use, expire after 10 minutes, and are bound to the user, cart ID, cart version, and total.
 - MCP search omits restaurant descriptions to prevent prompt injection from catalogue data.
 
+## AI usage
+
+- **Runtime agent:** LangGraph agent calling the configured OpenRouter model (`OPENROUTER_MODEL`, default `deepseek/deepseek-v4.1-flash-1214`; key/base URL from `OPENROUTER_API_KEY` / `OPENROUTER_BASE_URL`). The agent calls the same MCP tools exposed at `/mcp`; it does not touch the database/cart directly.
+- **Evaluation:** token usage reported by the chat stream is recorded per case in `backend/eval-results.json` (input/output tokens). Cost is computed only when per-million prices are supplied to the eval runner.
+- **Live MCP verification:** Claude.ai custom connector (Sonnet) was used to verify the deployed `/mcp` endpoint; screenshots are in `docs/screenshots/`.
+- **Implementation:** developed with the OpenCode AI coding assistant; all code, tests, prompts, and guardrails are in this repository.
+
 ## Tests
 
 ```bash
 cd backend
 uv run pytest
 ```
+
+Current suite: 52 tests (commerce guardrails, confirmation flow/expiry/user binding, simulator thresholds, token verification, eval checks, MCP tool error mapping). Also MCP protocol verification: `uv run python -m scripts.verify_mcp --base-url https://genie.up.railway.app` (**27/27 passed**).
 
 ## Deployment notes
 

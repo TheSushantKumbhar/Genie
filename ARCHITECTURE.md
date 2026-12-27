@@ -1,5 +1,9 @@
 # Twiggy Genie architecture
 
+![Twiggy Genie system architecture](docs/architecture.svg)
+
+Diagram source: [`docs/architecture.dot`](docs/architecture.dot) (see also [`docs/README.md`](docs/README.md)).
+
 ## Backend-first boundary
 
 FastAPI owns the commerce REST API and mounts the official Python MCP SDK at `/mcp`. Both interfaces call the same functions in `backend/app/services/commerce.py`. Genie will call the MCP tools; its agent will not have a separate database/cart implementation.
@@ -26,3 +30,16 @@ A cart over ₹2,000 first creates a non-placeable preview challenge. A second p
 MCP search results omit restaurant descriptions because some dataset descriptions contain prompt injections. Core menu and ordering actions still enforce diet, allergens, restaurant availability, and confirmation rules in code.
 
 ETA is `dish prep_minutes + ceil(straight-line distance / travel speed)`. A profile’s coordinates are used when present. Evaluator profiles that only provide a city use fixed city-center coordinates. The simulation advances order status as elapsed time crosses deterministic thresholds when tracking is requested.
+
+## Trade-offs
+
+- **Shared commerce service for REST and MCP:** one implementation of diet/allergen/ETA/cart/order rules avoids divergence between the web app and external MCP clients; the cost is that both surfaces move together on schema changes.
+- **Confirmation ID stored in PostgreSQL:** a stateful row lets `place_order` lock, bind to user/cart version/total, expire after 10 minutes, and consume once. This costs one DB write per preview but makes ordering safe against prompt-only bypasses, replayed IDs, and stale carts.
+- **Guardrails in code, not only prompt:** diet/allergen checks and the single-restaurant cart rule are enforced in `commerce.py`; the LLM can choose dishes and ask questions but cannot bypass these rules. The trade-off is less flexibility for unusual requests that conflict with the saved profile.
+- **Restaurant descriptions omitted from MCP search:** hides prompt injections in the supplied catalogue from the model, at the cost of not showing marketing descriptions to MCP clients.
+- **Deterministic discovery gating:** generic requests (`popular`, `recommend`, `surprise me`, etc.) run in discovery mode where add/preview/order tools are not bound, so the agent shows options and asks. This is slightly less flexible than prompt-only behaviour but prevents accidental auto-ordering and keeps evals stable.
+- **Simulator derived on read:** order status is computed from elapsed time when orders are tracked/listed, so no background worker is needed; intermediate statuses are not persisted (cancelled orders are persisted).
+- **Evaluator profiles use city-centre ETA:** the required token contract includes city but no street address, so ETA uses fixed city-centre coordinates; optional `address` is accepted and orders without address show `<city> (address not set)`.
+- **MCP session state in-process:** the MCP SDK session manager lives in memory, so deployment is single-instance (fine on Railway Free). Horizontal scaling would require a shared session store/Redis.
+- **Tracking UI polls every 10s:** simpler than a push channel; G3 (SSE/WebSocket push) is a future improvement.
+- **Railway Free tier:** backend sleeps after idle minutes to stay within free usage; cold starts are expected and `/api/health` should be warmed before automated runs.
