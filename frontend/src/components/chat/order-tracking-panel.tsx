@@ -6,6 +6,7 @@ type OrderTrackingPanelProps = {
   order: UserOrder | null
   orders: UserOrder[]
   isLoadingOrders: boolean
+  isLive: boolean
   errorMessage: string
   onSelectOrder: (order: UserOrder) => void
 }
@@ -42,6 +43,7 @@ export function OrderTrackingPanel({
   order,
   orders,
   isLoadingOrders,
+  isLive,
   errorMessage,
   onSelectOrder,
 }: OrderTrackingPanelProps) {
@@ -58,7 +60,15 @@ export function OrderTrackingPanel({
           {order ? <PackageCheck size={16} /> : <Sparkles size={15} />}
         </div>
         <div className="tracking-panel-title-wrap">
-          <span className="tracking-eyebrow">ORDER TRACKING</span>
+          <span className="tracking-eyebrow-row">
+            <span className="tracking-eyebrow">ORDER TRACKING</span>
+            {order && isLive && (
+              <span className="tracking-live-badge">
+                <i aria-hidden="true" />
+                Live
+              </span>
+            )}
+          </span>
           <h2>{order ? `Order #${order.id.slice(0, 8).toUpperCase()}` : 'Your next order'}</h2>
         </div>
         {order && (

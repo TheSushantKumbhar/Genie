@@ -22,6 +22,7 @@ import {
   getUserOrders,
   getUserCart,
   streamGenieReply,
+  streamOrderTracking,
   type ConversationSummary,
   type MenuDish,
   type MenuSection,
@@ -40,6 +41,15 @@ function readableDetail(value: unknown) {
   }
 }
 
+const orderStatusLabels: Record<UserOrder['status'], string> = {
+  PLACED: 'Placed',
+  ACCEPTED: 'Accepted',
+  PREPARING: 'Preparing',
+  OUT_FOR_DELIVERY: 'On the way',
+  DELIVERED: 'Delivered',
+  CANCELLED: 'Cancelled',
+}
+
 export function GenieChatPage() {
   const { getToken, isLoaded, isSignedIn } = useAuth()
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -49,6 +59,7 @@ export function GenieChatPage() {
   const [trackingOrder, setTrackingOrder] = useState<UserOrder | null>(null)
   const [orders, setOrders] = useState<UserOrder[]>([])
   const [isOrdersLoading, setIsOrdersLoading] = useState(true)
+  const [isLiveTracking, setIsLiveTracking] = useState(false)
   const [trackingError, setTrackingError] = useState('')
   const [isCartLoading, setIsCartLoading] = useState(true)
   const [cartError, setCartError] = useState('')
@@ -215,37 +226,74 @@ export function GenieChatPage() {
     if (activeOrderStatus === 'DELIVERED' || activeOrderStatus === 'CANCELLED') return
 
     const orderId = activeOrderId
-    let ignoreResult = false
-    let requestInProgress = false
+    let cancelled = false
+    let controller: AbortController | null = null
+    let retryTimer: number | undefined
+    let failures = 0
 
-    async function refreshOrder() {
-      if (requestInProgress) return
-      requestInProgress = true
+    function applyOrder(latestOrder: UserOrder) {
+      if (cancelled) return
+      setTrackingOrder((current) => (current?.id === latestOrder.id ? latestOrder : current))
+      setOrders((current) =>
+        current.map((order) => (order.id === latestOrder.id ? latestOrder : order)),
+      )
+      setTrackingError('')
+    }
+
+    async function refreshOnceFallback() {
       try {
-        const token = await getToken()
-        if (!token) throw new Error('Your sign-in session has expired. Please sign in again.')
-        const latestOrder = await getUserOrder(token, orderId)
-        if (!ignoreResult) {
-          setTrackingOrder((current) => (current?.id === latestOrder.id ? latestOrder : current))
-          setOrders((current) =>
-            current.map((order) => (order.id === latestOrder.id ? latestOrder : order)),
-          )
-          setTrackingError('')
-        }
-      } catch (error) {
-        if (!ignoreResult) {
-          setTrackingError(error instanceof Error ? error.message : 'Could not refresh order tracking.')
-        }
-      } finally {
-        requestInProgress = false
+        const token = await getToken({ skipCache: true })
+        if (!token) return
+        applyOrder(await getUserOrder(token, orderId))
+      } catch {
+        // Live retry loop will surface persistent tracking failures.
       }
     }
 
-    void refreshOrder()
-    const intervalId = window.setInterval(() => void refreshOrder(), 10_000)
+    async function connect() {
+      if (cancelled) return
+      try {
+        const token = await getToken({ skipCache: true })
+        if (!token) throw new Error('Your sign-in session has expired. Please sign in again.')
+        controller = new AbortController()
+        setIsLiveTracking(true)
+        await streamOrderTracking(
+          token,
+          orderId,
+          (latestOrder) => {
+            failures = 0
+            applyOrder(latestOrder)
+            if (latestOrder.status === 'DELIVERED' || latestOrder.status === 'CANCELLED') {
+              controller?.abort()
+              setIsLiveTracking(false)
+            }
+          },
+          controller.signal,
+        )
+        if (cancelled) return
+        setIsLiveTracking(false)
+        retryTimer = window.setTimeout(() => void connect(), 3000)
+      } catch (error) {
+        if (cancelled) return
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        failures += 1
+        setIsLiveTracking(false)
+        void refreshOnceFallback()
+        if (failures >= 3) {
+          setTrackingError(
+            error instanceof Error ? error.message : 'Could not stream live order tracking.',
+          )
+        }
+        retryTimer = window.setTimeout(() => void connect(), Math.min(15_000, 2000 * failures))
+      }
+    }
+
+    void connect()
     return () => {
-      ignoreResult = true
-      window.clearInterval(intervalId)
+      cancelled = true
+      controller?.abort()
+      if (retryTimer) window.clearTimeout(retryTimer)
+      setIsLiveTracking(false)
     }
   }, [activeOrderId, activeOrderStatus, getToken, isLoaded, isSignedIn])
 
@@ -661,6 +709,16 @@ export function GenieChatPage() {
                 <span className="conversation-kicker">YOUR PERSONAL FOOD ASSISTANT</span>
                 <h1>What sounds good?</h1>
               </div>
+              {trackingOrder && (
+                <div className="chat-live-order-banner" role="status" aria-live="polite">
+                  <span className={'chat-live-dot' + (isLiveTracking ? ' is-live' : '')} aria-hidden="true" />
+                  <div className="chat-live-order-copy">
+                    <span>Order #{trackingOrder.id.slice(0, 8).toUpperCase()}</span>
+                    <strong>{orderStatusLabels[trackingOrder.status]}</strong>
+                  </div>
+                  {isLiveTracking && <span className="chat-live-tag">LIVE</span>}
+                </div>
+              )}
             </div>
 
             <ChatMessageList
@@ -717,6 +775,7 @@ export function GenieChatPage() {
               order={trackingOrder}
               orders={orders}
               isLoadingOrders={isOrdersLoading}
+              isLive={isLiveTracking}
               errorMessage={trackingError}
               onSelectOrder={(selected) => {
                 setTrackingOrder(selected)

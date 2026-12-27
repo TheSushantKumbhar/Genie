@@ -430,6 +430,59 @@
   letter-spacing: -0.045em;
 }
 
+.chat-live-order-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+  padding: 0.42rem 0.6rem;
+  border: 1px solid #d7e5d1;
+  border-radius: 0.7rem;
+  background: #f6faf4;
+}
+
+.chat-live-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #9aa89a;
+}
+
+.chat-live-dot.is-live {
+  background: #4f9254;
+  box-shadow: 0 0 0 3px rgb(79 146 84 / 18%);
+  animation: chat-orb-breathe 2s ease-in-out infinite;
+}
+
+.chat-live-order-copy {
+  display: grid;
+  gap: 0.02rem;
+}
+
+.chat-live-order-copy span {
+  color: #829080;
+  font-size: 0.48rem;
+  font-weight: 620;
+  letter-spacing: 0.03em;
+}
+
+.chat-live-order-copy strong {
+  color: #294535;
+  font-size: 0.6rem;
+  font-weight: 670;
+}
+
+.chat-live-tag {
+  padding: 0.16rem 0.32rem;
+  border-radius: 999px;
+  background: #e5f2e4;
+  color: #3f6f44;
+  font-size: 0.42rem;
+  font-weight: 780;
+  letter-spacing: 0.08em;
+}
+
 .chat-welcome {
   display: flex;
   min-height: 0;
@@ -1321,9 +1374,37 @@
 
 .tracking-eyebrow {
   color: #879782;
-  font-size: 0.5425rem;
+  font-size: 0.48rem;
   font-weight: 730;
   letter-spacing: 0.1em;
+}
+
+.tracking-eyebrow-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.tracking-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  padding: 0.12rem 0.3rem;
+  border-radius: 999px;
+  background: #eaf4e8;
+  color: #3f6f44;
+  font-size: 0.44rem;
+  font-weight: 760;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.tracking-live-badge i {
+  width: 0.32rem;
+  height: 0.32rem;
+  border-radius: 50%;
+  background: #4f9254;
+  animation: chat-orb-breathe 2s ease-in-out infinite;
 }
 
 .tracking-panel-title-wrap h2 {
@@ -2287,6 +2368,25 @@
 
 .genie-chat-page[data-theme="dark"] .chat-edit-profile,
 .genie-chat-page[data-theme="dark"] .conversation-kicker,
+.genie-chat-page[data-theme="dark"] .chat-live-order-banner {
+  border-color: #344838;
+  background: #1b241e;
+}
+
+.genie-chat-page[data-theme="dark"] .chat-live-order-copy span {
+  color: #9aaa9b;
+}
+
+.genie-chat-page[data-theme="dark"] .chat-live-order-copy strong {
+  color: #d8e6d4;
+}
+
+.genie-chat-page[data-theme="dark"] .chat-live-tag,
+.genie-chat-page[data-theme="dark"] .tracking-live-badge {
+  background: #233428;
+  color: #b9d6ae;
+}
+
 .genie-chat-page[data-theme="dark"] .weather-suggestion {
   border-color: #344838;
   background: #1b241e;

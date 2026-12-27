@@ -57,7 +57,7 @@ Set the Clerk publishable key, `VITE_API_BASE_URL`, and Clerk authorized origins
 | M6 Evals (40 intents, success/constraints/tool calls/latency/tokens) | Done — 36 pass / 2 fail / 2 inconclusive (0.90); cost requires model prices |
 | G1 Streaming replies + readable tool-call trace | Done |
 | G2 Preference memory from past orders | Not implemented |
-| G3 Pushed live order tracking (SSE/WebSocket) | Partial — UI polls every 10s |
+| G3 Pushed live order tracking (SSE) | Done — `/api/orders/{id}/stream` pushes status changes; live badge + chat status banner; fallback refresh |
 | Bonus — Hinglish ordering | Done — Hinglish input/replies, discovery phrases (e.g. `kuch accha khao`), confirmations (`haan place kar do`) |
 | Bonus — time-of-day suggestions | Done — IST meal period in agent context + time-aware UI greeting/suggested prompts |
 | Bonus — weather-aware suggestions | Done (frontend Open-Meteo, no API key): rainy/chilly/hot suggestions + weather line, with graceful fallback |
@@ -226,7 +226,7 @@ cd backend
 uv run pytest
 ```
 
-Current suite: 65 tests (commerce guardrails, confirmation flow/expiry/user binding incl. Hinglish confirmations, simulator thresholds, token verification, time-of-day meal periods, eval checks, MCP tool error mapping). Also MCP protocol verification: `uv run python -m scripts.verify_mcp --base-url https://genie.up.railway.app` (**27/27 passed**).
+Current suite: 68 tests (commerce guardrails, confirmation flow/expiry/user binding incl. Hinglish confirmations, simulator thresholds, token verification, time-of-day meal periods, order SSE stream events, eval checks, MCP tool error mapping). Also MCP protocol verification: `uv run python -m scripts.verify_mcp --base-url https://genie.up.railway.app` (**27/27 passed**).
 
 ## Deployment notes
 

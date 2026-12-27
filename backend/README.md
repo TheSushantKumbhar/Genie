@@ -34,7 +34,7 @@ The response is `{ "token": "..." }`. Evaluator identities use a separate HS256 
 - `GET /api/restaurants` with `city`, `cuisine`, `veg_type`, `max_price`, `min_rating`, `max_eta_minutes`, `query`, and `open_only` filters
 - `GET /api/restaurants/{restaurant_id}/menu`
 - `GET /api/cart`, `POST /api/cart/items`, `PATCH /api/cart/items/{dish_id}`, `DELETE /api/cart`
-- `POST /api/orders/preview`, `POST /api/orders`, `GET /api/orders`, `GET /api/orders/{order_id}`, `POST /api/orders/{order_id}/cancel`
+- `POST /api/orders/preview`, `POST /api/orders`, `GET /api/orders`, `GET /api/orders/{order_id}`, `GET /api/orders/{order_id}/stream` (SSE live status updates), `POST /api/orders/{order_id}/cancel`
 
 ## MCP contract
 

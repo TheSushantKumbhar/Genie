@@ -171,6 +171,65 @@ export async function getUserOrder(token: string, orderId: string): Promise<User
   return (await response.json()) as UserOrder
 }
 
+export async function streamOrderTracking(
+  token: string,
+  orderId: string,
+  onOrder: (order: UserOrder) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(
+    API_BASE_URL + '/api/orders/' + encodeURIComponent(orderId) + '/stream',
+    {
+      headers: {
+        Authorization: 'Bearer ' + token,
+        Accept: 'text/event-stream',
+      },
+      signal,
+    },
+  )
+
+  if (!response.ok) throw await apiError(response)
+  if (!response.body) throw new Error('Could not open live order tracking.')
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  async function dispatch(block: string) {
+    let eventName = 'message'
+    const dataLines: string[] = []
+    for (const line of block.split('\n')) {
+      if (line.startsWith(':')) continue
+      if (line.startsWith('event:')) eventName = line.slice(6).trim()
+      if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
+    }
+    if (!dataLines.length) return
+    try {
+      const data = JSON.parse(dataLines.join('\n')) as Partial<UserOrder>
+      if (eventName === 'order' && typeof data.id === 'string' && typeof data.status === 'string') {
+        onOrder(data as UserOrder)
+      }
+    } catch {
+      // Ignore unreadable stream frames; next event or reconnect will recover.
+    }
+  }
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) {
+      buffer += decoder.decode()
+      if (buffer.trim()) await dispatch(buffer)
+      return
+    }
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n')
+    const blocks = buffer.split('\n\n')
+    buffer = blocks.pop() ?? ''
+    for (const block of blocks) {
+      if (block.trim()) await dispatch(block)
+    }
+  }
+}
+
 export async function getUserConversations(token: string): Promise<ConversationSummary[]> {
   const response = await fetch(API_BASE_URL + '/api/conversations', {
     headers: { Authorization: 'Bearer ' + token },

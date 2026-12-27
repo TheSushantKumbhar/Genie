@@ -41,7 +41,11 @@ from app.schemas import (
     DishOutput,
 )
 from app.security import make_eval_token, make_internal_mcp_token, require_user
-from app.settings import OPENROUTER_API_KEY
+from app.settings import (
+    OPENROUTER_API_KEY,
+    ORDER_STREAM_INTERVAL_SECONDS,
+    ORDER_STREAM_MAX_SECONDS,
+)
 from app.services.commerce import (
     add_cart_item,
     cart_payload,
@@ -448,6 +452,62 @@ def list_orders(db: DbDep, user_id: UserDep) -> list[dict]:
 @router.get("/orders/{order_id}", response_model=OrderOutput)
 def get_order(order_id: str, db: DbDep, user_id: UserDep) -> dict:
     return track_order(db, user_id, order_id)
+
+
+TERMINAL_ORDER_STATUSES = {"DELIVERED", "CANCELLED"}
+
+
+def _order_stream_events(
+    user_id: str,
+    order_id: str,
+    *,
+    session_factory=SessionLocal,
+    interval_seconds: float | None = None,
+    max_seconds: float | None = None,
+) -> Iterator[str]:
+    interval = ORDER_STREAM_INTERVAL_SECONDS if interval_seconds is None else interval_seconds
+    duration = ORDER_STREAM_MAX_SECONDS if max_seconds is None else max_seconds
+    deadline = time.monotonic() + max(0.0, duration)
+
+    with session_factory() as db:
+        payload = track_order(db, user_id, order_id)
+    yield _event("order", payload)
+    last_status = payload["status"]
+    if last_status in TERMINAL_ORDER_STATUSES:
+        return
+
+    while time.monotonic() < deadline:
+        if interval > 0:
+            time.sleep(interval)
+        if time.monotonic() >= deadline:
+            return
+        try:
+            with session_factory() as db:
+                payload = track_order(db, user_id, order_id)
+        except HTTPException as exc:
+            yield _event("error", {"message": str(exc.detail)})
+            return
+        if payload["status"] != last_status:
+            last_status = payload["status"]
+            yield _event("order", payload)
+            if last_status in TERMINAL_ORDER_STATUSES:
+                return
+        else:
+            yield ": keep-alive\n\n"
+
+
+@router.get("/orders/{order_id}/stream")
+def stream_order(order_id: str, db: DbDep, user_id: UserDep) -> StreamingResponse:
+    track_order(db, user_id, order_id)
+    return StreamingResponse(
+        _order_stream_events(user_id, order_id),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
 
 
 @router.post("/orders/{order_id}/cancel", response_model=OrderOutput)
