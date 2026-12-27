@@ -11,7 +11,17 @@
     "average_latency_ms": 16417,
     "reported_input_tokens": 212687,
     "reported_output_tokens": 8845,
-    "estimated_cost_usd": null
+    "estimated_cost_usd": 0.029768,
+    "estimated_cost_usd_list": 0.07442,
+    "cost_model": "deepseek-v4.1-flash",
+    "pricing_usd_per_million": {
+      "input_discounted": 0.12,
+      "output_discounted": 0.48,
+      "input_list": 0.3,
+      "output_list": 1.2,
+      "cached_input_discounted": 0.0024,
+      "cached_input_list": 0.006
+    }
   },
   "results": [
     {

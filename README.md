@@ -54,7 +54,7 @@ Set the Clerk publishable key, `VITE_API_BASE_URL`, and Clerk authorized origins
 | M3 MCP server (8 typed tools, per-user bearer auth, DB-bound confirmation flow, real client) | Done — verified live in Claude.ai, Claude Code, and with `scripts/verify_mcp.py` (27/27) |
 | M4 Genie agent (streaming chat, tool trace, clarifying vs acting, preview + confirm, multi-turn) | Done |
 | M5 Guardrails in code (allergen/diet, single cart, closed restaurant, ₹2,000, confirmation, injection) | Done |
-| M6 Evals (40 intents, success/constraints/tool calls/latency/tokens) | Done — 36 pass / 2 fail / 2 inconclusive (0.90); cost requires model prices |
+| M6 Evals (40 intents, success/constraints/tool calls/latency/tokens/cost) | Done — 36 pass / 2 fail / 2 inconclusive (0.90); estimated cost $0.0298 discounted / $0.0744 list for 40 cases |
 | G1 Streaming replies + readable tool-call trace | Done |
 | G2 Preference memory from past orders | Not implemented |
 | G3 Pushed live order tracking (SSE) | Done — `/api/orders/{id}/stream` pushes status changes; live badge + chat status banner; fallback refresh |
@@ -217,9 +217,16 @@ Latest run (`--limit 40`, recorded in `backend/eval-results.json`):
 | Average tool calls | 3.83 |
 | Average latency | 16,417 ms |
 | Reported tokens (input / output) | 212,687 / 8,845 |
-| Estimated cost | null (no model prices supplied) |
+| Estimated cost (40 cases, discounted / list) | **$0.0298 / $0.0744** (~₹2.5 / ₹6.3 at ₹85/USD) |
+| Average cost per case (discounted / list) | $0.00074 / $0.00186 (~₹0.06 / ₹0.16) |
 
-To include a cost estimate: `uv run python -m scripts.run_evaluations --limit 40 --input-price <USD per million> --output-price <USD per million>`.
+Cost model is **DeepSeek V4.1 Flash 1214** on OpenCode Go: **$0.12 per 1M input** / **$0.48 per 1M output** after the 60% discount (list $0.30 / $1.20; cached input $0.0024 / $0.006 per 1M). For the recorded 212,687 input + 8,845 output tokens:
+
+- Discounted: input `$0.02552` + output `$0.00425` = **$0.02977** total (input is 85.7% of cost; output tokens are only 4.2% of tokens but 14.3% of cost).
+- List price equivalent: input `$0.06381` + output `$0.01061` = **$0.07442**.
+- Highest-cost cases: 15 (Delhi biryani fail, $0.0020), 31 (Jain meal, $0.0017), 5 (10 paneer biryanis, $0.0015); cheapest were single-turn/no-tool cases (e.g. case 3 at $0.0003). Average per case: 5,317 input / 221 output tokens.
+
+> **Caveat:** these costs use the token usage reported by the chat stream, which records the maximum usage per streamed chunk/model step rather than summing every intermediate tool-call step. Actual provider billing may be higher (roughly 2–4×). Re-run with prices to reproduce: `uv run python -m scripts.run_evaluations --limit 40 --input-price 0.12 --output-price 0.48` (or `0.30`/`1.20` for list); check the provider usage dashboard for exact billed spend.
 
 Notes on the run:
 - Each case uses a fresh conversation, including "make it two"; ambiguous first-turn intents are expected to ask a clarifying question.
@@ -238,7 +245,7 @@ Notes on the run:
 ## AI usage
 
 - **Runtime agent:** LangGraph agent calling the configured OpenRouter model (`OPENROUTER_MODEL`, default `deepseek/deepseek-v4.1-flash-1214`; key/base URL from `OPENROUTER_API_KEY` / `OPENROUTER_BASE_URL`). The agent calls the same MCP tools exposed at `/mcp`; it does not touch the database/cart directly.
-- **Evaluation:** token usage reported by the chat stream is recorded per case in `backend/eval-results.json` (input/output tokens). Cost is computed only when per-million prices are supplied to the eval runner.
+- **Evaluation:** token usage reported by the chat stream is recorded per case in `backend/eval-results.json` (input/output tokens). Cost is computed when per-million prices are supplied to the eval runner; the recorded 40-case run is estimated at $0.0298 discounted ($0.0744 list) using DeepSeek V4.1 Flash pricing of $0.12/$0.48 per 1M input/output tokens (list $0.30/$1.20).
 - **Live MCP verification:** Claude.ai custom connector (Sonnet) and Claude Code were used to verify the deployed `/mcp` endpoint; screenshots are in `docs/screenshots/`.
 - **Implementation:** developed with the OpenCode AI coding assistant; all code, tests, prompts, and guardrails are in this repository.
 
